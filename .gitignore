@@ -41,3 +41,15 @@ example
 # generated native folders
 /ios
 /android
+
+# local env files and backups
+.env
+.env.*
+!.env.example
+backups/
+*.bak
+*.bak-*
+*.backup
+*.backup-*
+*.before-*
+*.repair-backup-*
