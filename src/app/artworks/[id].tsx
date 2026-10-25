@@ -12,9 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import BottomNavigation from '@/components/bottom-navigation';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
+import { API_BASE_URL } from '@/lib/auth';
 
 type Artwork = {
   id: string;
@@ -298,12 +296,7 @@ export default function ArtworkDetailPage() {
             </>
           ) : null}
 
-          <View style={styles.footer}>
-            <Text style={styles.footerBrand}>artist-wrld.</Text>
-            <Text style={styles.footerText}>
-              © 2026 Artist-Wrld. Made for the love of art.
-            </Text>
-          </View>
+
         </ScrollView>
 
         <BottomNavigation />
@@ -593,22 +586,5 @@ const styles = StyleSheet.create({
     color: '#D0CDC4',
     fontSize: 12,
     lineHeight: 20,
-  },
-  footer: {
-    alignItems: 'center',
-    paddingTop: 30,
-    paddingBottom: 12,
-  },
-  footerBrand: {
-    color: '#292821',
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  footerText: {
-    marginTop: 7,
-    color: '#8A857A',
-    fontSize: 10,
-    textAlign: 'center',
   },
 });

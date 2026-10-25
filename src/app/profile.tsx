@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, Link } from 'expo-router';
 import {
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import BottomNavigation from '@/components/bottom-navigation';
 import AdminProfileMenu from '@/components/AdminProfileMenu';
 import { useAuth } from '@/lib/AuthContext';
+import { authenticatedFetch } from '@/lib/auth';
 
 const roleLabels = {
   ADMIN: 'Administrator',
@@ -24,6 +26,51 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, isCheckingSession, signOut } = useAuth();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [accountProfile, setAccountProfile] = useState<{
+    userId: string;
+    image: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (user?.role !== 'ARTIST' && user?.role !== 'BUYER' && user?.role !== 'DELIVERY_MAN') return;
+
+    const accountId = user.id;
+    let active = true;
+
+    async function loadAccountProfileImage() {
+      try {
+        const response = await authenticatedFetch('/api/dashboard/profile');
+        const payload = await response.json() as {
+          profile?: { profileImage?: string | null; avatar?: string | null };
+          message?: string;
+        };
+
+        if (!response.ok) {
+          throw new Error(payload.message || 'Unable to load your profile image.');
+        }
+
+        if (active) {
+          setAccountProfile({
+            userId: accountId,
+            image: payload.profile?.profileImage ?? payload.profile?.avatar ?? null,
+          });
+        }
+      } catch (error) {
+        if (active) {
+          Alert.alert(
+            'Profile image unavailable',
+            error instanceof Error ? error.message : 'Unable to load your profile image.',
+          );
+        }
+      }
+    }
+
+    void loadAccountProfileImage();
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   if (isCheckingSession) {
     return (
@@ -102,57 +149,97 @@ export default function ProfileScreen() {
 
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {initials || user.username.charAt(0).toUpperCase()}
-            </Text>
+            {(user.role === 'ARTIST' || user.role === 'BUYER' || user.role === 'DELIVERY_MAN') &&
+            accountProfile?.userId === user.id &&
+            accountProfile.image ? (
+              <Image
+                source={{ uri: accountProfile.image }}
+                style={styles.avatarImage}
+                accessibilityLabel={`${user.fullName}'s profile photo`}
+              />
+            ) : (
+              <Text style={styles.avatarText}>
+                {initials || user.username.charAt(0).toUpperCase()}
+              </Text>
+            )}
           </View>
 
+
           <Text style={styles.fullName}>{user.fullName}</Text>
-          <Text style={styles.roleBadge}>
-            {roleLabels[user.role]}
-          </Text>
+          <Text style={styles.roleBadge}>{roleLabels[user.role]}</Text>
 
           <View style={styles.divider} />
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Username</Text>
-            <Text style={styles.detailValue}>{user.username}</Text>
-          </View>
+          
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Email</Text>
-            <Text style={styles.detailValue}>{user.email}</Text>
-          </View>
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Account role</Text>
-            <Text style={styles.detailValue}>
-              {roleLabels[user.role]}
-            </Text>
-          </View>
+          
         </View>
 
         {user.role === 'ARTIST' && (
           <Link href="/artist-dashboard" asChild>
             <Pressable
               style={{
-                backgroundColor: '#BD6D4E',
+                backgroundColor: '#e96e3e',
                 paddingVertical: 16,
                 paddingHorizontal: 20,
-                borderRadius: 14,
+                borderRadius: 50,
                 alignItems: 'center',
-                marginBottom: 16,
+                marginTop: 20,
+                marginBottom: 20,
               }}
               accessibilityRole="button"
               accessibilityLabel="Open Artist Dashboard"
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700' }}>
+              <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '700' }}>
                 Artist Dashboard
               </Text>
             </Pressable>
           </Link>
         )}
 
+        {user.role === 'BUYER' && (
+          <Link href="/buyer-dashboard" asChild>
+            <Pressable
+              style={{
+                backgroundColor: '#e96e3e',
+                paddingVertical: 16,
+                paddingHorizontal: 20,
+                borderRadius: 50,
+                alignItems: 'center',
+                marginTop: 20,
+                marginBottom: 20,
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Open Buyer Dashboard"
+            >
+              <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '700' }}>
+                Buyer Dashboard
+              </Text>
+            </Pressable>
+          </Link>
+        )}
+        {user.role === 'DELIVERY_MAN' && (
+          <Link href="/delivery-dashboard" asChild>
+            <Pressable
+              style={{
+                backgroundColor: '#e96e3e',
+                paddingVertical: 16,
+                paddingHorizontal: 20,
+                borderRadius: 50,
+                alignItems: 'center',
+                marginTop: 20,
+                marginBottom: 20,
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Open Delivery Dashboard"
+            >
+              <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '700' }}>
+                Delivery Dashboard
+              </Text>
+            </Pressable>
+          </Link>
+        )}
         <Pressable
           style={[
             styles.signOutButton,
@@ -211,28 +298,60 @@ const styles = StyleSheet.create({
   },
   profileCard: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E9E6DE',
-    borderWidth: 1,
-    borderRadius: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 26,
   },
   avatar: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
+    width: 300,
+    height: 300,
+    borderRadius: 300,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#F8EDE7',
     borderColor: '#EAD5C9',
     borderWidth: 1,
     marginBottom: 14,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
-    color: '#BD6D4E',
+    color: '#d38364f8',
     fontSize: 24,
     fontWeight: '700',
+  },
+  photoActions: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 20,
+  },
+  photoButton: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#BD6D4E',
+    borderRadius: 50,
+    paddingVertical: 12,
+  },
+  savePhotoButton: {
+    backgroundColor: '#292821',
+  },
+  photoButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  photoHint: {
+    color: '#858176',
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+    paddingHorizontal: 16,
   },
   fullName: {
     color: '#292821',
@@ -241,8 +360,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   roleBadge: {
-    color: '#BD6D4E',
-    backgroundColor: '#F8EDE7',
+    color: '#ee4907',
+    backgroundColor: '#ebd4c9',
     overflow: 'hidden',
     borderRadius: 20,
     paddingHorizontal: 13,
@@ -275,11 +394,11 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingHorizontal: 22,
     paddingVertical: 13,
-    borderRadius: 24,
-    backgroundColor: '#BD6D4E',
+    borderRadius: 50,
+    backgroundColor: '#be562d',
   },
   primaryButtonText: {
-    color: '#FFFFFF',
+    color: '#fff8f8',
     fontWeight: '700',
   },
   signOutButton: {
@@ -288,12 +407,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderColor: '#E9D5CC',
     borderWidth: 1,
-    borderRadius: 18,
-    paddingVertical: 16,
-    marginTop: 20,
+    borderRadius: 50,
+    paddingVertical: 14,
+  
   },
   signOutText: {
-    color: '#BD6D4E',
+    color: '#ce6d47',
     fontSize: 14,
     fontWeight: '700',
   },
@@ -305,5 +424,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 });
+
+
+
+
+
 
 

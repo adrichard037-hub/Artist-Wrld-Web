@@ -13,9 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import BottomNavigation from '@/components/bottom-navigation';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
+import { API_BASE_URL } from '@/lib/auth';
 
 const artistBackgrounds = [
   '#E8D8C3',
@@ -440,24 +438,8 @@ export default function ArtistsScreen() {
               Artist-Wrld is a place for artists to share their work and
               connect with people who appreciate it.
             </Text>
-            <Pressable
-              onPress={() => router.navigate('/register' as never)}
-              style={styles.inviteButton}
-            >
-              <Text style={styles.inviteButtonText}>Join our community</Text>
-              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
-            </Pressable>
           </View>
 
-          <View style={styles.footer}>
-            <Text style={styles.footerBrand}>artist-wrld.</Text>
-            <Text style={styles.footerText}>
-              Art, culture & connection.
-            </Text>
-            <Text style={styles.copyright}>
-              © 2026 Artist-Wrld. Made for the love of art.
-            </Text>
-          </View>
         </ScrollView>
 
         <BottomNavigation />
@@ -529,10 +511,10 @@ const styles = StyleSheet.create({
   },
   heading: {
     color: '#292821',
-    fontSize: 43,
-    lineHeight: 47,
+    fontSize: 34,
+    lineHeight: 40,
     fontWeight: '800',
-    letterSpacing: -1.9,
+    letterSpacing: -1.4,
   },
   headingAccent: {
     color: '#BD6D4E',
@@ -804,44 +786,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 20,
     marginTop: 10,
-  },
-  inviteButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    alignSelf: 'flex-start',
-    backgroundColor: '#BD6D4E',
-    borderRadius: 28,
-    paddingHorizontal: 17,
-    paddingVertical: 12,
-    marginTop: 19,
-  },
-  inviteButtonText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  footer: {
-    alignItems: 'center',
-    paddingTop: 31,
-    paddingBottom: 8,
-  },
-  footerBrand: {
-    color: '#292821',
-    fontSize: 19,
-    fontWeight: '800',
-    letterSpacing: -0.7,
-  },
-  footerText: {
-    color: '#716E65',
-    fontSize: 11,
-    marginTop: 5,
-  },
-  copyright: {
-    color: '#858176',
-    fontSize: 9,
-    textAlign: 'center',
-    marginTop: 17,
   },
 });

@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/lib/AuthContext';
+import { authenticatedFetch } from '@/lib/auth';
 
 export default function ProfileIsland() {
   const router = useRouter();
@@ -9,10 +11,76 @@ export default function ProfileIsland() {
     pathname === '/profile' ||
     pathname === '/admin' ||
     pathname.startsWith('/admin/') ||
+    pathname === '/artist-dashboard' ||
+    pathname.startsWith('/artist-dashboard/') ||
+    pathname === '/buyer-dashboard' ||
+    pathname.startsWith('/buyer-dashboard/') ||
+    pathname === '/delivery-dashboard' ||
+    pathname.startsWith('/delivery-dashboard/') ||
     pathname.startsWith('/artist/') ||
     pathname.startsWith('/buyer/') ||
     pathname.startsWith('/delivery/');
   const { user, isCheckingSession } = useAuth();
+
+  const [profilePhoto, setProfilePhoto] = useState<{
+    userId: string;
+    image: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    const currentUser = user;
+
+    if (!currentUser) return;
+
+    const accountId = currentUser.id;
+    let active = true;
+
+    async function loadProfilePhoto() {
+      try {
+        const response = await authenticatedFetch('/api/dashboard/profile');
+
+        console.log('[ProfileIsland] Profile request status:', response.status);
+
+        if (!response.ok) {
+          console.warn('[ProfileIsland] Profile request failed.');
+          return;
+        }
+
+        const payload = await response.json() as {
+          user?: { id?: string; role?: string };
+          profile?: {
+            profileImage?: string | null;
+            avatar?: string | null;
+          } | null;
+        };
+
+        const image =
+          payload.profile?.profileImage ??
+          payload.profile?.avatar ??
+          null;
+
+        console.log('[ProfileIsland] Account role:', payload.user?.role ?? 'unknown');
+        console.log('[ProfileIsland] Profile exists:', Boolean(payload.profile));
+        console.log('[ProfileIsland] Photo exists:', Boolean(image));
+
+        if (active) {
+          setProfilePhoto({
+            userId: accountId,
+            image,
+          });
+        }
+      } catch {
+        // Keep the user's initials visible if the request fails.
+      }
+    }
+
+    void loadProfilePhoto();
+
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.role]);
 
   if (isCheckingSession || !user) {
     return null;
@@ -34,9 +102,18 @@ export default function ProfileIsland() {
       accessibilityLabel={`Open profile for ${user.fullName}`}
     >
       <View style={styles.avatar}>
-        <Text style={styles.initials}>
-          {initials || user.username.charAt(0).toUpperCase()}
-        </Text>
+        {profilePhoto?.userId === user.id && profilePhoto.image ? (
+          <Image
+            source={{ uri: profilePhoto.image }}
+            style={styles.avatarImage}
+            resizeMode="cover"
+            accessibilityLabel={`${user.fullName}'s profile photo`}
+          />
+        ) : (
+          <Text style={styles.initials}>
+            {initials || user.username.charAt(0).toUpperCase()}
+          </Text>
+        )}
       </View>
       <View style={styles.statusDot} />
     </Pressable>
@@ -73,6 +150,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8EDE7',
     borderWidth: 1,
     borderColor: '#EAD5C9',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   initials: {
     color: '#BD6D4E',
@@ -92,5 +174,7 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
 });
+
+
 
 

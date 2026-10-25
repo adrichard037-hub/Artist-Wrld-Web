@@ -1,0 +1,9 @@
+.env
+.env.*
+backups
+node_modules
+dist
+*.bak
+*.bak-*
+*.backup-*
+*.before-*

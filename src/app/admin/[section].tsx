@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   RefreshControl,
@@ -40,12 +41,13 @@ const sections: Record<string, SectionConfig> = {
   'artist-verification': {
     title: 'Artist Verification',
     subtitle: 'Review artist applications and verification status.',
-    endpoint: '/api/admin/artist-applications',
+    endpoint: '/api/admin/artist-applications?status=PENDING',
   },
   'delivery-management': {
     title: 'Delivery Management',
     subtitle: 'Review delivery records available to administrators.',
-    endpoint: '/api/deliveries',
+    unavailableMessage:
+      'Delivery tracking is not connected to the backend yet. No delivery data has been changed.',
   },
   report: {
     title: 'Report',
@@ -55,12 +57,12 @@ const sections: Record<string, SectionConfig> = {
   'user-activity': {
     title: 'User Activity',
     subtitle: 'Review recorded user activity.',
-    endpoint: '/api/admin/user-activity',
+    endpoint: '/api/admin/user-activity?page=1&limit=100',
   },
   'deleted-users': {
     title: 'Deleted Users Audit Trail',
     subtitle: 'Review available deleted-user audit records.',
-    endpoint: '/api/admin/deleted-users',
+    endpoint: '/api/admin/deleted-users?page=1&limit=100',
   },
   messages: {
     title: 'Messages',
@@ -163,6 +165,14 @@ function findRecords(data: unknown): RecordItem[] {
   return [object];
 }
 
+function formatDateTime(value: unknown): string {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    return '—';
+  }
+
+  return new Date(value).toLocaleString();
+}
+
 function safeEntries(record: RecordItem): [string, unknown][] {
   const excluded = /password|passwordhash|salt|pepper|secret|token|credential/i;
 
@@ -191,8 +201,42 @@ export default function AdminSectionScreen() {
   const [search, setSearch] = useState('');
   const [artworkStatus, setArtworkStatus] = useState('All');
 
+  const requestId = useRef(0);
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [activityRole, setActivityRole] = useState('All');
+  const [artistNames, setArtistNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    return () => {
+      requestId.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sectionKey !== 'artwork-management') return;
+    let active = true;
+
+    authenticatedFetch('/api/admin/users')
+      .then((response) => response.json())
+      .then((result) => {
+        if (!active || !Array.isArray(result.users)) return;
+        setArtistNames(
+          Object.fromEntries(
+            result.users.map((user: { id: string; fullName: string }) => [user.id, user.fullName]),
+          ),
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [sectionKey]);
+
   const loadData = useCallback(
     async (isRefresh = false) => {
+      const id = ++requestId.current;
+      setError('');
       if (!config?.endpoint) {
         return;
       }
@@ -204,6 +248,7 @@ export default function AdminSectionScreen() {
       try {
         const response = await authenticatedFetch(config.endpoint);
         const result = await response.json().catch(() => ({}));
+        if (id !== requestId.current) return;
 
         if (!response.ok) {
           throw new Error(
@@ -215,14 +260,17 @@ export default function AdminSectionScreen() {
 
         setData(result);
       } catch (caught) {
+        if (id !== requestId.current) return;
         setError(
           caught instanceof Error
             ? caught.message
             : 'Unable to load this section.',
         );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (id === requestId.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [config],
@@ -239,6 +287,53 @@ export default function AdminSectionScreen() {
     void loadData();
   }, [loadData]);
 
+  const decideApplication = (record: RecordItem, status: 'APPROVED' | 'REJECTED') => {
+    const applicationId = String(record.id ?? '');
+    if (!applicationId) return;
+
+    const name = displayValue(record.fullName);
+    const action = status === 'APPROVED' ? 'Approve' : 'Reject';
+
+    Alert.alert(action + ' application?', action + ' the artist application for ' + name + '?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: action,
+        style: status === 'REJECTED' ? 'destructive' : 'default',
+        onPress: async () => {
+          setProcessingId(applicationId);
+          try {
+            const response = await authenticatedFetch(
+              '/api/admin/artist-applications/' + encodeURIComponent(applicationId) + '/decision',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status }),
+              },
+            );
+            const body = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+              throw new Error(
+                typeof body?.message === 'string'
+                  ? body.message
+                  : 'Request failed (' + response.status + ').',
+              );
+            }
+
+            await loadData();
+          } catch (caught) {
+            Alert.alert(
+              'Unable to save decision',
+              caught instanceof Error ? caught.message : 'Please try again.',
+            );
+          } finally {
+            setProcessingId(null);
+          }
+        },
+      },
+    ]);
+  };
+
   const records = useMemo(() => findRecords(data), [data]);
 
   const filteredRecords = useMemo(() => {
@@ -251,6 +346,12 @@ export default function AdminSectionScreen() {
         }
       }
 
+      if (sectionKey === 'user-activity' && activityRole !== 'All') {
+        if (String(record.role ?? '').toUpperCase() !== activityRole) {
+          return false;
+        }
+      }
+
       if (!term) {
         return true;
       }
@@ -259,7 +360,7 @@ export default function AdminSectionScreen() {
         `${key} ${displayValue(value)}`.toLowerCase().includes(term),
       );
     });
-  }, [records, search, sectionKey, artworkStatus]);
+  }, [records, search, sectionKey, artworkStatus, activityRole]);
 
   if (!config) {
     return (
@@ -340,6 +441,28 @@ export default function AdminSectionScreen() {
             autoCapitalize="none"
             accessibilityLabel={`Search ${config.title}`}
           />
+        )}
+
+        {sectionKey === 'user-activity' && !loading && !error && (
+          <View style={styles.artworkFilters}>
+            {['All', 'ADMIN', 'ARTIST', 'BUYER', 'DELIVERY_MAN'].map((role) => (
+              <Pressable
+                key={role}
+                accessibilityRole="button"
+                onPress={() => setActivityRole(role)}
+                style={[styles.artworkFilter, activityRole === role && styles.artworkFilterSelected]}
+              >
+                <Text
+                  style={[
+                    styles.artworkFilterText,
+                    activityRole === role && styles.artworkFilterTextSelected,
+                  ]}
+                >
+                  {role === 'All' ? 'All' : readableLabel(role)}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         )}
 
         {sectionKey === 'artwork-management' && !loading && !error && (
@@ -472,6 +595,8 @@ export default function AdminSectionScreen() {
                     : null;
               const artistId =
                 typeof record.artistId === 'string' ? record.artistId : null;
+              const resolvedArtistName =
+                artistName ?? (artistId ? artistNames[artistId] ?? null : null);
               const status = String(record.status ?? 'Unknown');
               const description =
                 typeof record.description === 'string'
@@ -575,11 +700,11 @@ export default function AdminSectionScreen() {
                       <Text style={styles.artworkCategory}>{category}</Text>
                     </View>
 
-                    {(artistName || artistId) && (
+                    {(resolvedArtistName || artistId) && (
                       <View style={styles.artworkMetaBlock}>
                         <Text style={styles.detailLabel}>ARTIST</Text>
                         <Text style={styles.artworkMetaValue}>
-                          {artistName ?? `Artist ID: ${artistId}`}
+                          {resolvedArtistName ?? `Artist ID: ${artistId}`}
                         </Text>
                       </View>
                     )}
@@ -605,6 +730,96 @@ export default function AdminSectionScreen() {
                         </Text>
                       </View>
                     )}
+                  </View>
+                </View>
+              );
+            }
+
+            if (sectionKey === 'artist-verification') {
+              const canApprove =
+                record.isActive === true && record.registrationComplete === true;
+              const busy = processingId === recordId;
+              const locked = processingId !== null;
+
+              return (
+                <View key={recordId} style={styles.recordCard}>
+                  <View style={styles.recordHeading}>
+                    <View style={styles.recordIcon}>
+                      <Ionicons name="person-outline" size={19} color="#BD6D4E" />
+                    </View>
+                    <Text style={styles.recordTitle} numberOfLines={2}>
+                      {recordTitle}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Contact</Text>
+                    <Text style={styles.detailValue}>
+                      @{displayValue(record.username)} · {displayValue(record.email)}
+                    </Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Location</Text>
+                    <Text style={styles.detailValue}>{displayValue(record.location)}</Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Bio</Text>
+                    <Text style={styles.detailValue}>{displayValue(record.bio)}</Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Registration</Text>
+                    <Text style={styles.detailValue}>
+                      {!record.isActive
+                        ? 'Inactive'
+                        : !record.registrationComplete
+                          ? 'Incomplete'
+                          : 'Complete'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.actionRow}>
+                    <Pressable
+                      style={[styles.approveButton, (!canApprove || locked) && styles.buttonDisabled]}
+                      disabled={!canApprove || locked}
+                      onPress={() => decideApplication(record, 'APPROVED')}
+                    >
+                      <Text style={styles.approveText}>{busy ? 'Processing...' : 'Approve'}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.rejectButton, locked && styles.buttonDisabled]}
+                      disabled={locked}
+                      onPress={() => decideApplication(record, 'REJECTED')}
+                    >
+                      <Text style={styles.rejectText}>Reject</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            }
+
+            if (sectionKey === 'user-activity' || sectionKey === 'deleted-users') {
+              const isActivity = sectionKey === 'user-activity';
+              const headline = isActivity
+                ? readableLabel(String(record.action ?? 'Activity'))
+                : 'Deleted ' + displayValue(record.username);
+              const when = formatDateTime(isActivity ? record.createdAt : record.deletedAt);
+              const note = isActivity ? record.details : record.reason;
+
+              return (
+                <View key={recordId} style={styles.recordCard}>
+                  <Text style={styles.recordTitle}>{headline}</Text>
+                  <Text style={styles.artworkDate}>{when}</Text>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>{isActivity ? 'User' : 'Deleted by'}</Text>
+                    <Text style={styles.detailValue}>
+                      {isActivity
+                        ? '@' + displayValue(record.username) + ' (' + readableLabel(String(record.role ?? '')) + ')'
+                        : displayValue(record.deletedBy)}
+                    </Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>{isActivity ? 'Details' : 'Reason'}</Text>
+                    <Text style={styles.detailValue}>{displayValue(note)}</Text>
                   </View>
                 </View>
               );
@@ -648,6 +863,40 @@ export default function AdminSectionScreen() {
 }
 
 const styles = StyleSheet.create({
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  approveButton: {
+    flex: 1,
+    backgroundColor: '#BD6D4E',
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  approveText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  rejectButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#D9534F',
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  rejectText: {
+    color: '#D9534F',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#FAF9F6',

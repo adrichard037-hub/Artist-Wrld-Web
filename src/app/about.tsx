@@ -159,22 +159,8 @@ export default function AboutScreen() {
             Find your place in a growing world of artists, collectors, and
             people who love art.
           </Text>
-          <Pressable
-            style={styles.primaryButton}
-            onPress={() => router.navigate('/register' as never)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.primaryButtonText}>Join Artist-Wrld</Text>
-            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-          </Pressable>
         </View>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerBrand}>artist-wrld.</Text>
-          <Text style={styles.footerText}>
-            © 2026 Artist-Wrld. Made for the love of art.
-          </Text>
-        </View>
       </ScrollView>
 
       <BottomNavigation />
@@ -214,10 +200,10 @@ const styles = StyleSheet.create({
   },
   heroTitle: {
     color: '#292821',
-    fontSize: 43,
-    lineHeight: 49,
+    fontSize: 38,
+    lineHeight: 44,
     fontWeight: '600',
-    letterSpacing: -1.8,
+    letterSpacing: -1.2,
   },
   heroItalic: {
     color: '#BD6D4E',
@@ -393,39 +379,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 21,
     marginBottom: 19,
-  },
-  primaryButton: {
-    minHeight: 49,
-    borderRadius: 13,
-    backgroundColor: '#BD6D4E',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingHorizontal: 17,
-  },
-  primaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  footer: {
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: '#E9E6DE',
-    paddingTop: 22,
-    gap: 8,
-  },
-  footerBrand: {
-    color: '#292821',
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: -0.7,
-  },
-  footerText: {
-    color: '#858176',
-    fontSize: 10,
-    textAlign: 'center',
-    lineHeight: 16,
   },
 });

@@ -12,9 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import BottomNavigation from '@/components/bottom-navigation';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
+import { API_BASE_URL } from '@/lib/auth';
 
 type Artist = {
   id: string;
@@ -455,15 +453,7 @@ export default function ArtistProfileScreen() {
             </>
           ) : null}
 
-          <View style={styles.footer}>
-            <Text style={styles.footerBrand}>artist-wrld.</Text>
-            <Text style={styles.footerText}>
-              Art, culture and connection.
-            </Text>
-            <Text style={styles.copyright}>
-              © {new Date().getFullYear()} Artist-Wrld. All rights reserved.
-            </Text>
-          </View>
+
         </ScrollView>
 
         <BottomNavigation />
@@ -914,30 +904,5 @@ const styles = StyleSheet.create({
     color: '#716E65',
     fontSize: 12,
     fontWeight: '600',
-  },
-  footer: {
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: '#E9E6DE',
-    paddingTop: 20,
-    paddingBottom: 9,
-    marginTop: 14,
-  },
-  footerBrand: {
-    color: '#292821',
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-  },
-  footerText: {
-    color: '#716E65',
-    fontSize: 11,
-    marginTop: 6,
-  },
-  copyright: {
-    color: '#858176',
-    fontSize: 9,
-    textAlign: 'center',
-    marginTop: 13,
   },
 });

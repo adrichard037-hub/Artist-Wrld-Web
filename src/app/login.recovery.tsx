@@ -12,10 +12,8 @@ import {
   View,
 } from 'react-native';
 import { Link, useRouter } from 'expo-router';
+import { API_BASE_URL } from '@/lib/auth';
 import * as SecureStore from '@/lib/secure-storage';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
 
 type LoginResponse = {
   message?: string;

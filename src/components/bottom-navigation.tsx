@@ -32,6 +32,12 @@ function getActiveSection(pathname: string): NavSection | null {
     pathname === '/profile' ||
     pathname === '/admin' ||
     pathname.startsWith('/admin/') ||
+    pathname === '/artist-dashboard' ||
+    pathname.startsWith('/artist-dashboard/') ||
+    pathname === '/buyer-dashboard' ||
+    pathname.startsWith('/buyer-dashboard/') ||
+    pathname === '/delivery-dashboard' ||
+    pathname.startsWith('/delivery-dashboard/') ||
     pathname.startsWith('/artist/') ||
     pathname.startsWith('/buyer/') ||
     pathname.startsWith('/delivery/')
@@ -159,7 +165,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
-
-
-
 

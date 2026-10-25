@@ -1,7 +1,25 @@
+import { Platform } from 'react-native';
 import * as SecureStore from '@/lib/secure-storage';
 
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
+function resolveApiBaseUrl(): string {
+  const configuredUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+
+  if (configuredUrl) {
+    return configuredUrl.replace(/\/+$/, '');
+  }
+
+  if (Platform.OS === 'web') {
+    return 'http://localhost:4000';
+  }
+
+  if (Platform.OS === 'android') {
+    return 'http://10.0.2.2:4000';
+  }
+
+  return 'http://localhost:4000';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export const SESSION_TOKEN_KEY = 'artist_wrld_session_token';
 
@@ -35,7 +53,9 @@ export async function authenticatedFetch(
   const headers = new Headers(options.headers);
   headers.set('Authorization', `Bearer ${token}`);
 
-  return fetch(`${API_BASE_URL}${path}`, {
+  const targetUrl = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
+
+  return fetch(targetUrl, {
     ...options,
     headers,
   });
@@ -61,11 +81,12 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     }
 
     const data = (await response.json()) as ApiResponse<AuthUser>;
-
     return data.user ?? null;
   } catch (error) {
-    if (error instanceof Error &&
-        error.message === 'You are not logged in. Please sign in again.') {
+    if (
+      error instanceof Error &&
+      error.message === 'You are not logged in. Please sign in again.'
+    ) {
       return null;
     }
 

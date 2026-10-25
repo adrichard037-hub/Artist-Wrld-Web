@@ -1,0 +1,12 @@
+{
+  "framework": null,
+  "installCommand": "npm install",
+  "buildCommand": "npx expo export --platform web",
+  "outputDirectory": "dist",
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/artworks/:id", "destination": "/artworks/[id].html" },
+    { "source": "/artists/:slug", "destination": "/artists/[slug].html" },
+    { "source": "/admin/:section", "destination": "/admin/[section].html" }
+  ]
+}

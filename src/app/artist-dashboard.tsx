@@ -1,16 +1,36 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import BottomNavigation from '../components/bottom-navigation';
-import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Image, ScrollView, StyleSheet, Text, TextInput,
-  Pressable, View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useColorScheme,
+  View,
 } from 'react-native';
-import { SafeAreaView as SafeAreaContainer } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import BottomNavigation from '@/components/bottom-navigation';
 import { useAuth } from '@/lib/AuthContext';
 import { authenticatedFetch } from '@/lib/auth';
-import * as ImagePicker from 'expo-image-picker';
+
+type Section =
+  | 'artwork'
+  | 'add'
+  | 'orders'
+  | 'earnings'
+  | 'messages'
+  | 'profile'
+  | 'settings';
+
+type Theme = 'light' | 'dark' | 'system';
 
 type Artwork = {
   id: string;
@@ -22,7 +42,17 @@ type Artwork = {
   status: 'Draft' | 'Published';
 };
 
-type DashboardOrder = {
+type ApiArtwork = {
+  id: string;
+  title: string;
+  category: string;
+  price: number | string;
+  description?: string | null;
+  image?: string | null;
+  status?: string;
+};
+
+type Order = {
   id: string;
   status?: string;
   total?: number | string;
@@ -32,7 +62,7 @@ type DashboardOrder = {
   artworkTitle?: string;
 };
 
-type DashboardMessage = {
+type Message = {
   id: string;
   senderId: string;
   recipientId: string;
@@ -42,357 +72,458 @@ type DashboardMessage = {
   readAt?: string | null;
 };
 
+const THEME_KEY = 'artist-wrld-artist-theme';
+const BACKUPS_KEY = 'artist-wrld-artist-backups';
 
+type SavedBackup = {
+  id: string;
+  createdAt: string;
+  artworkCount: number;
+  json: string;
+};
+
+const SECTIONS: {
+  key: Section;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { key: 'artwork', label: 'My Artwork', icon: 'images-outline' },
+  { key: 'add', label: 'Add Artwork', icon: 'add-circle-outline' },
+  { key: 'orders', label: 'Orders', icon: 'receipt-outline' },
+  { key: 'earnings', label: 'Earnings', icon: 'wallet-outline' },
+  { key: 'messages', label: 'Messages', icon: 'chatbubbles-outline' },
+  { key: 'profile', label: 'My Profile', icon: 'person-outline' },
+  { key: 'settings', label: 'Settings', icon: 'settings-outline' },
+];
+
+const LIGHT = {
+  background: '#FAF9F6',
+  card: '#FFFFFF',
+  text: '#302A26',
+  muted: '#77716A',
+  border: '#EEE5DE',
+  accent: '#BD6D4E',
+  input: '#FBFAF7',
+  soft: '#F8EDE7',
+  danger: '#B42318',
+};
+
+const DARK = {
+  background: '#201F1B',
+  card: '#2C2A25',
+  text: '#F6F1E9',
+  muted: '#C0B8AB',
+  border: '#48443B',
+  accent: '#BD6D4E',
+  input: '#343129',
+  soft: '#39342D',
+  danger: '#FF8A80',
+};
+
+type Colors = typeof LIGHT;
+
+function money(value: unknown): string {
+  const amount = Number(value ?? 0);
+  return `GH\u20B5 ${Number.isFinite(amount)
+    ? amount.toLocaleString('en-GH', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      })
+    : '0'}`;
+}
+
+function orderTotal(order: Order): number {
+  const value = Number(order.total ?? order.totalAmount ?? order.amount ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function dateLabel(value?: string): string {
+  if (!value) return 'Date unavailable';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Date unavailable'
+    : date.toLocaleDateString();
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function toArtwork(art: ApiArtwork, fallback?: Artwork): Artwork {
+  return {
+    id: art.id,
+    title: art.title,
+    category: art.category,
+    price: String(art.price),
+    description: art.description ?? '',
+    image: art.image ?? fallback?.image ?? null,
+    status:
+      art.status === 'Published'
+        ? 'Published'
+        : art.status === 'Draft'
+          ? 'Draft'
+          : fallback?.status ?? 'Draft',
+  };
+}
+
+async function pickImage(aspect: [number, number]): Promise<string | null> {
+  try {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to choose an image.');
+      return null;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect,
+      quality: 0.8,
+      base64: true,
+    });
+
+    if (result.canceled || !result.assets?.[0]) return null;
+
+    const asset = result.assets[0];
+
+    if (!asset.base64) {
+      Alert.alert('Image unavailable', 'Please choose another image.');
+      return null;
+    }
+
+    if (Math.ceil(asset.base64.length * 0.75) > 5 * 1024 * 1024) {
+      Alert.alert('Image too large', 'Choose an image that is 5 MB or smaller.');
+      return null;
+    }
+
+    return `data:${asset.mimeType ?? 'image/jpeg'};base64,${asset.base64}`;
+  } catch (error) {
+    Alert.alert('Image selection failed', errorMessage(error, 'Unable to select this image.'));
+    return null;
+  }
+}
 
 export default function ArtistDashboard() {
   const router = useRouter();
-  const { user } = useAuth();
-  const [artworks, setArtworks] = useState<Artwork[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Artwork | null>(null);
-  const [section, setSection] = useState('artwork');
-  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system');
-  const [backupText, setBackupText] = useState('');
+  const { user, isCheckingSession } = useAuth();
+  const systemDark = useColorScheme() === 'dark';
 
+  const [section, setSection] = useState<Section>('artwork');
+  const [theme, setTheme] = useState<Theme>('system');
+
+  const [artworks, setArtworks] = useState<Artwork[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+
+  const [profileName, setProfileName] = useState('');
   const [profileEmail, setProfileEmail] = useState('');
   const [profileBio, setProfileBio] = useState('');
   const [profileLocation, setProfileLocation] = useState('');
   const [profileImage, setProfileImage] = useState('');
-  const [profileSaving, setProfileSaving] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newImage, setNewImage] = useState('');
-  const [creatingArtwork, setCreatingArtwork] = useState(false);
 
-  const [orders, setOrders] = useState<DashboardOrder[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
-  const [ordersError, setOrdersError] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Artwork | null>(null);
 
-  const [messages, setMessages] = useState<DashboardMessage[]>([]);
-  const [messagesLoading, setMessagesLoading] = useState(false);
   const [messageRecipient, setMessageRecipient] = useState('');
   const [messageSubject, setMessageSubject] = useState('');
   const [messageBody, setMessageBody] = useState('');
-  const [sendingMessage, setSendingMessage] = useState(false);
+
+  const [backupText, setBackupText] = useState('');
+  const [backupExpanded, setBackupExpanded] = useState(false);
+  const [savedBackups, setSavedBackups] = useState<SavedBackup[]>([]);
+
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const colors = theme === 'dark' || (theme === 'system' && systemDark)
+    ? DARK
+    : LIGHT;
+
+  const loadDashboard = useCallback(async () => {
+    if (!user) return;
+
+    async function getJson<T>(path: string, fallback: string): Promise<T> {
+      const response = await authenticatedFetch(path);
+      const payload = await response.json() as T & { message?: string };
+      if (!response.ok) throw new Error(payload.message || fallback);
+      return payload;
+    }
+
+    const results = await Promise.allSettled([
+      getJson<{ artworks?: ApiArtwork[] }>('/api/artworks', 'Unable to load your artwork.'),
+      getJson<{ orders?: Order[] }>('/api/workspace/orders', 'Unable to load orders.'),
+      getJson<{ messages?: Message[] }>('/api/workspace/messages', 'Unable to load messages.'),
+      getJson<{
+        user?: { email?: string; fullName?: string };
+        profile?: { bio?: string | null; location?: string | null; profileImage?: string | null };
+      }>('/api/dashboard/profile', 'Unable to load your profile.'),
+      getJson<{ preferences?: { key: string; value: string }[] }>(
+        '/api/dashboard/preferences',
+        'Unable to load preferences.',
+      ),
+    ]);
+
+    const failures: string[] = [];
+
+    if (results[0].status === 'fulfilled') {
+      setArtworks((results[0].value.artworks ?? []).map((art) => toArtwork(art)));
+    } else {
+      failures.push(errorMessage(results[0].reason, 'Artwork unavailable'));
+    }
+
+    if (results[1].status === 'fulfilled') {
+      setOrders(results[1].value.orders ?? []);
+    } else {
+      failures.push(errorMessage(results[1].reason, 'Orders unavailable'));
+    }
+
+    if (results[2].status === 'fulfilled') {
+      setMessages(results[2].value.messages ?? []);
+    } else {
+      failures.push(errorMessage(results[2].reason, 'Messages unavailable'));
+    }
+
+    if (results[3].status === 'fulfilled') {
+      const data = results[3].value;
+      setProfileName(data.user?.fullName ?? user.fullName ?? '');
+      setProfileEmail(data.user?.email ?? '');
+      setProfileBio(data.profile?.bio ?? '');
+      setProfileLocation(data.profile?.location ?? '');
+      setProfileImage(data.profile?.profileImage ?? '');
+    } else {
+      failures.push(errorMessage(results[3].reason, 'Profile unavailable'));
+    }
+
+    if (results[4].status === 'fulfilled') {
+      const savedTheme = results[4].value.preferences?.find(
+        (item) => item.key === 'artist-theme',
+      )?.value;
+
+      if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') {
+        setTheme(savedTheme);
+        AsyncStorage.setItem(THEME_KEY, savedTheme).catch(() => {});
+      }
+    }
+
+    setLoadError(failures.join('\n'));
+  }, [user]);
 
   useEffect(() => {
     let active = true;
 
-    async function loadArtwork() {
-      if (!user) {
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setLoadError('');
-
-      try {
-        const response = await authenticatedFetch('/api/artworks');
-        const payload = await response.json() as {
-          message?: string;
-          artworks?: {
-            id: string;
-            title: string;
-            category: string;
-            price: number | string;
-            description: string | null;
-            image?: string | null;
-            status?: string;
-          }[];
-        };
-
-        if (!response.ok) {
-          throw new Error(payload.message || 'Unable to load your artwork.');
+    AsyncStorage.getItem(THEME_KEY)
+      .then((saved) => {
+        if (active && (saved === 'light' || saved === 'dark' || saved === 'system')) {
+          setTheme(saved);
         }
-
-        const loadedArtwork: Artwork[] = (payload.artworks ?? []).map((art) => ({
-          id: art.id,
-          title: art.title,
-          category: art.category,
-          price: String(art.price),
-          description: art.description ?? '',
-          image: art.image ?? null,
-          status: art.status === 'Published' ? 'Published' : 'Draft',
-        }));
-
-        if (active) {
-          setArtworks(loadedArtwork);
-        }
-      } catch (error) {
-        if (active) {
-          setLoadError(
-            error instanceof Error
-              ? error.message
-              : 'Unable to load your artwork.',
-          );
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadArtwork();
+      })
+      .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [user]);
-
-  useEffect(() => {
-    AsyncStorage.getItem('artist-wrld-artist-theme').then(saved => {
-      if (saved === 'light' || saved === 'dark' || saved === 'system') {
-        setTheme(saved);
-      }
-    }).catch(() => {});
   }, []);
 
   useEffect(() => {
+    if (isCheckingSession) return;
+
+    if (!user) {
+      router.replace('/login');
+      return;
+    }
+
     let active = true;
 
-    async function loadProfile() {
+    async function load() {
       try {
-        const response = await authenticatedFetch('/api/dashboard/profile');
-        const payload = await response.json() as {
-          user?: { email?: string; fullName?: string };
-          profile?: { bio?: string | null; location?: string | null; profileImage?: string | null };
-          message?: string;
-        };
-
-        if (!response.ok) {
-          throw new Error(payload.message || 'Unable to load your profile.');
-        }
-
-        if (active) {
-          setProfileEmail(payload.user?.email ?? '');
-          setProfileBio(payload.profile?.bio ?? '');
-          setProfileLocation(payload.profile?.location ?? '');
-          setProfileImage(payload.profile?.profileImage ?? '');
-        }
+        await loadDashboard();
       } catch (error) {
-        if (active) {
-          Alert.alert(
-            'Profile unavailable',
-            error instanceof Error ? error.message : 'Unable to load your profile.',
-          );
-        }
-      }
-    }
-
-    async function loadOrders() {
-      setOrdersLoading(true);
-      setOrdersError('');
-
-      try {
-        const response = await authenticatedFetch('/api/workspace/orders');
-        const payload = await response.json() as {
-          orders?: DashboardOrder[];
-          message?: string;
-        };
-
-        if (!response.ok) {
-          throw new Error(payload.message || 'Unable to load orders.');
-        }
-
-        if (active) setOrders(payload.orders ?? []);
-      } catch (error) {
-        if (active) {
-          setOrdersError(
-            error instanceof Error ? error.message : 'Unable to load orders.',
-          );
-        }
+        if (active) setLoadError(errorMessage(error, 'Unable to load your dashboard.'));
       } finally {
-        if (active) setOrdersLoading(false);
+        if (active) setLoading(false);
       }
     }
 
-    async function loadMessages() {
-      setMessagesLoading(true);
-
-      try {
-        const response = await authenticatedFetch('/api/workspace/messages');
-        const payload = await response.json() as {
-          messages?: DashboardMessage[];
-          message?: string;
-        };
-
-        if (!response.ok) {
-          throw new Error(payload.message || 'Unable to load messages.');
-        }
-
-        if (active) setMessages(payload.messages ?? []);
-      } catch (error) {
-        if (active) {
-          Alert.alert(
-            'Messages unavailable',
-            error instanceof Error ? error.message : 'Unable to load messages.',
-          );
-        }
-      } finally {
-        if (active) setMessagesLoading(false);
-      }
-    }
-
-    if (user) {
-      void loadProfile();
-      void loadOrders();
-      void loadMessages();
-    }
+    void load();
 
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [isCheckingSession, user, router, loadDashboard]);
 
-  const selectProfileImage = async () => {
+  useEffect(() => {
+    let active = true;
+
+    AsyncStorage.getItem(BACKUPS_KEY)
+      .then((saved) => {
+        if (!active || !saved) return;
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) setSavedBackups(parsed as SavedBackup[]);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function persistBackups(next: SavedBackup[]) {
+    setSavedBackups(next);
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (!permission.granted) {
-        Alert.alert(
-          'Permission needed',
-          'Allow photo library access to choose your profile image.',
-        );
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-        base64: true,
-      });
-
-      if (result.canceled || !result.assets?.[0]) return;
-
-      const asset = result.assets[0];
-
-      if (!asset.base64) {
-        Alert.alert('Image unavailable', 'Please choose another image.');
-        return;
-      }
-
-      if (Math.ceil(asset.base64.length * 0.75) > 5 * 1024 * 1024) {
-        Alert.alert('Image too large', 'Choose an image that is 5 MB or smaller.');
-        return;
-      }
-
-      const mimeType = asset.mimeType ?? 'image/jpeg';
-      setProfileImage(`data:${mimeType};base64,${asset.base64}`);
+      await AsyncStorage.setItem(BACKUPS_KEY, JSON.stringify(next));
     } catch (error) {
-      Alert.alert(
-        'Image selection failed',
-        error instanceof Error ? error.message : 'Unable to select this image.',
-      );
+      Alert.alert('Backup not stored', errorMessage(error, 'Unable to store this backup on your device.'));
     }
-  };
-  const saveArtistProfile = async () => {
+  }
+
+  function confirmDeleteSavedBackup(entry: SavedBackup) {
+    Alert.alert(
+      'Delete backup?',
+      'This removes the saved backup from this device. Your artwork and account are not affected.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void persistBackups(savedBackups.filter((item) => item.id !== entry.id));
+            setNotice('Backup deleted.');
+          },
+        },
+      ],
+    );
+  }
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await loadDashboard();
+    } catch (error) {
+      setLoadError(errorMessage(error, 'Refresh failed.'));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function send(
+    path: string,
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    body: unknown,
+    fallback: string,
+  ) {
+    const response = await authenticatedFetch(path, {
+      method,
+      ...(body === undefined
+        ? {}
+        : {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }),
+    });
+    const payload = await response.json() as {
+      message?: string;
+      artwork?: ApiArtwork;
+      item?: Message;
+    };
+    if (!response.ok) throw new Error(payload.message || fallback);
+    return payload;
+  }
+
+  async function saveProfile() {
     if (!user) return;
 
-    if (!user.fullName?.trim()) {
-      Alert.alert('Name required', 'Your account must have a full name.');
+    if (profileName.trim().length < 2) {
+      Alert.alert('Name required', 'Your full name must contain at least two characters.');
       return;
     }
 
-    setProfileSaving(true);
+    setBusy(true);
+    setNotice('');
 
     try {
-      const response = await authenticatedFetch('/api/dashboard/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: user.fullName.trim(),
+      await send(
+        '/api/dashboard/profile',
+        'PUT',
+        {
+          fullName: profileName.trim(),
           ...(profileEmail.trim() ? { email: profileEmail.trim() } : {}),
           bio: profileBio,
           location: profileLocation,
           profileImage: profileImage || null,
-        }),
-      });
-
-      const payload = await response.json() as { message?: string };
-
-      if (!response.ok) {
-        throw new Error(payload.message || 'Unable to save your profile.');
-      }
-
-      Alert.alert('Profile saved', 'Your artist profile has been updated.');
-    } catch (error) {
-      Alert.alert(
-        'Save failed',
-        error instanceof Error ? error.message : 'Unable to save your profile.',
+        },
+        'Unable to save your profile.',
       );
+      setNotice('Your artist profile was saved.');
+    } catch (error) {
+      Alert.alert('Save failed', errorMessage(error, 'Unable to save your profile.'));
     } finally {
-      setProfileSaving(false);
+      setBusy(false);
     }
-  };
+  }
 
-  const createNewArtwork = async () => {
+  async function chooseProfileImage() {
+    const image = await pickImage([1, 1]);
+    if (image) {
+      setProfileImage(image);
+      setNotice('Photo selected. Tap Save Profile to save it.');
+    }
+  }
+
+  async function chooseNewImage() {
+    const image = await pickImage([4, 3]);
+    if (image) setNewImage(image);
+  }
+
+  async function chooseDraftImage() {
+    const image = await pickImage([4, 3]);
+    if (image) setDraft((current) => (current ? { ...current, image } : current));
+  }
+
+  async function createArtwork() {
     if (!newTitle.trim() || !newCategory.trim() || !newPrice.trim()) {
       Alert.alert('Missing details', 'Enter a title, category, and price.');
       return;
     }
 
-    const numericPrice = Number(newPrice);
+    const price = Number(newPrice);
 
-    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+    if (!Number.isFinite(price) || price <= 0) {
       Alert.alert('Invalid price', 'Enter a price greater than zero.');
       return;
     }
 
-    setCreatingArtwork(true);
+    setBusy(true);
+    setNotice('');
 
     try {
-      const response = await authenticatedFetch('/api/artworks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const payload = await send(
+        '/api/artworks',
+        'POST',
+        {
           title: newTitle.trim(),
           category: newCategory.trim(),
-          price: numericPrice,
+          price,
           description: newDescription.trim(),
           image: newImage.trim() || null,
           status: 'Draft',
-        }),
-      });
-
-      const payload = await response.json() as {
-        message?: string;
-        artwork?: {
-          id: string;
-          title: string;
-          category: string;
-          price: number | string;
-          description?: string | null;
-          image?: string | null;
-          status?: string;
-        };
-      };
-
-      if (!response.ok) {
-        throw new Error(payload.message || 'Unable to create artwork.');
-      }
+        },
+        'Unable to create artwork.',
+      );
 
       if (payload.artwork) {
-        const created: Artwork = {
-          id: payload.artwork.id,
-          title: payload.artwork.title,
-          category: payload.artwork.category,
-          price: String(payload.artwork.price),
-          description: payload.artwork.description ?? '',
-          image: (payload.artwork.image ?? newImage.trim()) || null,
-          status: payload.artwork.status === 'Published' ? 'Published' : 'Draft',
-        };
-
-        setArtworks(current => [created, ...current]);
+        const created = toArtwork(payload.artwork);
+        if (!created.image && newImage) created.image = newImage;
+        setArtworks((current) => [created, ...current]);
       }
 
       setNewTitle('');
@@ -400,106 +531,85 @@ export default function ArtistDashboard() {
       setNewPrice('');
       setNewDescription('');
       setNewImage('');
-
-      Alert.alert(
-        'Artwork created',
-        'Your artwork was saved as a draft. You can publish it from My Artwork after your artist account is approved.',
-      );
+      setNotice('Artwork saved as a draft. Publish it from My Artwork once your account is approved.');
       setSection('artwork');
     } catch (error) {
-      Alert.alert(
-        'Creation failed',
-        error instanceof Error ? error.message : 'Unable to create artwork.',
-      );
+      Alert.alert('Creation failed', errorMessage(error, 'Unable to create artwork.'));
     } finally {
-      setCreatingArtwork(false);
+      setBusy(false);
     }
-  };
+  }
 
-  const sendDashboardMessage = async () => {
-    if (!messageRecipient.trim() || !messageSubject.trim() || !messageBody.trim()) {
-      Alert.alert('Missing details', 'Enter the recipient account ID, subject, and message.');
+  async function saveEdit() {
+    if (!draft?.title.trim() || !draft.category.trim() || !draft.price.trim()) {
+      Alert.alert('Missing details', 'Enter an artwork title, category and price.');
       return;
     }
 
-    setSendingMessage(true);
+    const price = Number(draft.price);
 
-    try {
-      const response = await authenticatedFetch('/api/workspace/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipientId: messageRecipient.trim(),
-          subject: messageSubject.trim(),
-          body: messageBody.trim(),
-        }),
-      });
-
-      const payload = await response.json() as {
-        message?: string;
-        item?: DashboardMessage;
-      };
-
-      if (!response.ok) {
-        throw new Error(payload.message || 'Unable to send the message.');
-      }
-
-      if (payload.item) {
-        setMessages(current => [payload.item!, ...current]);
-      }
-
-      setMessageSubject('');
-      setMessageBody('');
-      Alert.alert('Message sent', 'Your message has been sent.');
-    } catch (error) {
-      Alert.alert(
-        'Message failed',
-        error instanceof Error ? error.message : 'Unable to send the message.',
-      );
-    } finally {
-      setSendingMessage(false);
+    if (!Number.isFinite(price) || price <= 0) {
+      Alert.alert('Invalid price', 'Enter a price greater than zero.');
+      return;
     }
-  };
 
-  const changeTheme = async (value: 'light' | 'dark' | 'system') => {
-    setTheme(value);
-    try {
-      await AsyncStorage.setItem('artist-wrld-artist-theme', value);
-    } catch {
-      Alert.alert('Theme not saved', 'Your theme preference could not be saved.');
-    }
-  };
-
-  const updateArtworkStatus = async (art: Artwork) => {
-    const nextStatus = art.status === 'Published' ? 'Draft' : 'Published';
+    setBusy(true);
+    setNotice('');
 
     try {
-      const response = await authenticatedFetch(
-        `/api/artworks/${encodeURIComponent(art.id)}`,
+      const payload = await send(
+        `/api/artworks/${encodeURIComponent(draft.id)}`,
+        'PATCH',
         {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: nextStatus }),
+          title: draft.title.trim(),
+          category: draft.category.trim(),
+          price,
+          description: draft.description,
+          image: draft.image ?? null,
         },
+        'Unable to save your artwork.',
       );
 
-      const payload = await response.json() as { message?: string };
-
-      if (!response.ok) {
-        throw new Error(payload.message || 'Unable to update artwork status.');
+      if (!payload.artwork) {
+        throw new Error('The server did not return the updated artwork.');
       }
 
-      setArtworks(current => current.map(item =>
-        item.id === art.id ? { ...item, status: nextStatus } : item
-      ));
-
-      Alert.alert('Artwork updated', `Artwork is now ${nextStatus.toLowerCase()}.`);
+      const saved = toArtwork(payload.artwork, draft);
+      setArtworks((current) => current.map((art) => (art.id === saved.id ? saved : art)));
+      setEditingId(null);
+      setDraft(null);
+      setNotice('Your artwork changes were saved.');
     } catch (error) {
-      Alert.alert('Update failed', error instanceof Error ? error.message : 'Unable to update artwork.');
+      Alert.alert('Save failed', errorMessage(error, 'Unable to save your artwork.'));
+    } finally {
+      setBusy(false);
     }
-  };
+  }
 
-  const deleteArtwork = (art: Artwork) => {
+  async function togglePublish(art: Artwork) {
+    const next = art.status === 'Published' ? 'Draft' : 'Published';
+    setBusy(true);
+    setNotice('');
+
+    try {
+      await send(
+        `/api/artworks/${encodeURIComponent(art.id)}`,
+        'PATCH',
+        { status: next },
+        'Unable to update artwork status.',
+      );
+      setArtworks((current) =>
+        current.map((item) => (item.id === art.id ? { ...item, status: next } : item)),
+      );
+      setNotice(`Artwork is now ${next.toLowerCase()}.`);
+    } catch (error) {
+      Alert.alert('Update failed', errorMessage(error, 'Unable to update artwork.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmDelete(art: Artwork) {
     Alert.alert(
       'Delete artwork?',
       `Delete "${art.title}" permanently? This cannot be undone.`,
@@ -508,229 +618,139 @@ export default function ArtistDashboard() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: async () => {
-            try {
-              const response = await authenticatedFetch(
-                `/api/artworks/${encodeURIComponent(art.id)}`,
-                { method: 'DELETE' },
-              );
-              const payload = await response.json() as { message?: string };
-
-              if (!response.ok) {
-                throw new Error(payload.message || 'Unable to delete artwork.');
+          onPress: () => {
+            void (async () => {
+              try {
+                await send(
+                  `/api/artworks/${encodeURIComponent(art.id)}`,
+                  'DELETE',
+                  undefined,
+                  'Unable to delete artwork.',
+                );
+                setArtworks((current) => current.filter((item) => item.id !== art.id));
+                setNotice('Your artwork was deleted.');
+              } catch (error) {
+                Alert.alert('Delete failed', errorMessage(error, 'Unable to delete artwork.'));
               }
-
-              setArtworks(current => current.filter(item => item.id !== art.id));
-              Alert.alert('Deleted', 'Your artwork has been deleted.');
-            } catch (error) {
-              Alert.alert('Delete failed', error instanceof Error ? error.message : 'Unable to delete artwork.');
-            }
+            })();
           },
         },
       ],
     );
-  };
+  }
 
-  const startEdit = (art: Artwork) => {
-    setEditingId(art.id);
-    setDraft({ ...art });
-  };
-
-  const saveEdit = async () => {
-    if (!draft?.title.trim() || !draft.category.trim() || !draft.price.trim()) {
-      Alert.alert('Missing details', 'Enter an artwork title, category and price.');
+  async function sendMessage() {
+    if (!messageRecipient.trim() || !messageSubject.trim() || !messageBody.trim()) {
+      Alert.alert('Message', 'Enter the recipient account ID, subject, and message.');
       return;
     }
 
-    const numericPrice = Number(draft.price);
-
-    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-      Alert.alert('Invalid price', 'Enter a price greater than zero.');
-      return;
-    }
-
-    setSaving(true);
+    setBusy(true);
+    setNotice('');
 
     try {
-      const response = await authenticatedFetch(
-        `/api/artworks/${encodeURIComponent(draft.id)}`,
+      const payload = await send(
+        '/api/workspace/messages',
+        'POST',
         {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: draft.title.trim(),
-            category: draft.category.trim(),
-            price: numericPrice,
-            description: draft.description,
-            image: draft.image ?? null,
-          }),
+          recipientId: messageRecipient.trim(),
+          subject: messageSubject.trim(),
+          body: messageBody.trim(),
         },
+        'Unable to send the message.',
       );
 
-      const payload = await response.json() as {
-        message?: string;
-        artwork?: {
-          id: string;
-          title: string;
-          category: string;
-          price: number | string;
-          description: string | null;
-          image?: string | null;
-          status?: string;
-        };
-      };
-
-      if (!response.ok) {
-        throw new Error(payload.message || 'Unable to save your artwork.');
+      if (payload.item) {
+        const item = payload.item;
+        setMessages((current) => [item, ...current]);
       }
 
-      if (!payload.artwork) {
-        throw new Error('The server did not return the updated artwork.');
-      }
-
-      const savedArtwork: Artwork = {
-        id: payload.artwork.id,
-        title: payload.artwork.title,
-        category: payload.artwork.category,
-        price: String(payload.artwork.price),
-        description: payload.artwork.description ?? '',
-        image: payload.artwork.image ?? draft.image ?? null,
-        status:
-          payload.artwork.status === 'Published'
-            ? 'Published'
-            : payload.artwork.status === 'Draft'
-              ? 'Draft'
-              : draft.status,
-      };
-
-      setArtworks(current =>
-        current.map(art => art.id === savedArtwork.id ? savedArtwork : art),
-      );
-      setEditingId(null);
-      setDraft(null);
-
-      Alert.alert('Saved', 'Your artwork changes have been saved to your account.');
+      setMessageSubject('');
+      setMessageBody('');
+      setNotice('Message sent successfully.');
     } catch (error) {
-      Alert.alert(
-        'Save failed',
-        error instanceof Error ? error.message : 'Unable to save your artwork.',
-      );
+      Alert.alert('Message failed', errorMessage(error, 'Unable to send the message.'));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
-  };
+  }
 
-  const selectArtworkImage = async (target: 'new' | 'edit' = 'new') => {
+  async function markMessageRead(message: Message) {
+    if (message.recipientId !== user?.id || message.readAt) return;
+
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (!permission.granted) {
-        Alert.alert(
-          'Permission needed',
-          'Allow photo library access to choose an artwork image.',
-        );
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
-        base64: true,
-      });
-
-      if (result.canceled || !result.assets?.[0]) return;
-
-      const asset = result.assets[0];
-
-      if (!asset.base64) {
-        Alert.alert('Image unavailable', 'Please choose another image.');
-        return;
-      }
-
-      const estimatedBytes = Math.ceil(asset.base64.length * 0.75);
-
-      if (estimatedBytes > 5 * 1024 * 1024) {
-        Alert.alert('Image too large', 'Choose an image that is 5 MB or smaller.');
-        return;
-      }
-
-      const mimeType = asset.mimeType ?? 'image/jpeg';
-      const selectedImage = `data:${mimeType};base64,${asset.base64}`;
-
-      if (target === 'edit') {
-        setDraft(current => (current ? { ...current, image: selectedImage } : current));
-      } else {
-        setNewImage(selectedImage);
-      }
-    } catch (error) {
-      Alert.alert(
-        'Image selection failed',
-        error instanceof Error ? error.message : 'Unable to select this image.',
+      await send(
+        `/api/workspace/messages/${encodeURIComponent(message.id)}/read`,
+        'PATCH',
+        undefined,
+        'Unable to mark message as read.',
       );
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? { ...item, readAt: new Date().toISOString() } : item,
+        ),
+      );
+    } catch (error) {
+      Alert.alert('Messages', errorMessage(error, 'Unable to update the message.'));
     }
-  };
-  const createBackup = () => {
+  }
+
+  async function changeTheme(next: Theme) {
+    setTheme(next);
+    setNotice('');
+
+    try {
+      await AsyncStorage.setItem(THEME_KEY, next);
+
+      await send(
+        '/api/dashboard/preferences',
+        'PUT',
+        { key: 'artist-theme', value: next },
+        'Unable to sync your theme preference.',
+      );
+
+      setNotice('Theme preference saved.');
+    } catch (error) {
+      setNotice(`Theme saved on this device. Server sync: ${errorMessage(error, 'unavailable')}`);
+    }
+  }
+  function createBackup() {
     const backup = {
       format: 'ARTIST_WRLD_ARTIST_BACKUP_V1',
       version: 1,
       createdAt: new Date().toISOString(),
       scope: 'Current artist account only',
-      profile: {
-        email: profileEmail,
-        bio: profileBio,
-        location: profileLocation,
-      },
-      artworks: artworks.map(art => ({ ...art })),
-      orders: orders.map(order => ({ ...order })),
-      settings: {
-        theme,
-      },
-      restorePolicy: {
-        existingData: 'Never overwrite',
-        existingSettings: 'Never overwrite',
-        transactionalRecords: 'Never modify',
-      },
+      profile: { email: profileEmail, bio: profileBio, location: profileLocation },
+      artworks: artworks.map((art) => ({ ...art })),
+      orders: orders.map((order) => ({ ...order })),
+      settings: { theme },
     };
 
-    setBackupText(JSON.stringify(backup, null, 2));
-    Alert.alert(
-      'Backup prepared',
-      'Your artist profile, artwork, orders and settings are included. Copy the JSON and keep it somewhere safe.',
+    const json = JSON.stringify(backup, null, 2);
+    setBackupText(json);
+    void persistBackups(
+      [
+        { id: String(Date.now()), createdAt: backup.createdAt, artworkCount: artworks.length, json },
+        ...savedBackups,
+      ].slice(0, 10),
     );
-  };
+    setNotice('Backup prepared. Copy the JSON below and keep it somewhere safe.');
+  }
 
-  const restoreBackup = () => {
+  function restoreBackup() {
     try {
       const parsed = JSON.parse(backupText);
 
-      const isLegacyBackup =
-        parsed?.version === 1 && Array.isArray(parsed?.artworks);
-
-      const isCurrentBackup =
-        parsed?.format === 'ARTIST_WRLD_ARTIST_BACKUP_V1' &&
-        parsed?.scope === 'Current artist account only' &&
-        parsed?.profile !== null &&
-        typeof parsed?.profile === 'object' &&
-        !Array.isArray(parsed.profile) &&
+      const valid =
+        parsed?.version === 1 &&
         Array.isArray(parsed?.artworks) &&
-        Array.isArray(parsed?.orders) &&
-        parsed?.settings !== null &&
-        typeof parsed?.settings === 'object' &&
-        !Array.isArray(parsed.settings);
+        (parsed?.format === undefined || parsed.format === 'ARTIST_WRLD_ARTIST_BACKUP_V1');
 
-      if (!isLegacyBackup && !isCurrentBackup) {
-        throw new Error('Invalid backup format');
-      }
+      if (!valid) throw new Error('Invalid backup format');
 
       const restored = parsed.artworks.filter((art: unknown) => {
-        if (!art || typeof art !== 'object' || Array.isArray(art)) {
-          return false;
-        }
-
+        if (!art || typeof art !== 'object' || Array.isArray(art)) return false;
         const item = art as Partial<Artwork>;
-
         return (
           typeof item.id === 'string' &&
           typeof item.title === 'string' &&
@@ -745,650 +765,1083 @@ export default function ArtistDashboard() {
         throw new Error('Backup contains invalid artwork records');
       }
 
-      if (isCurrentBackup) {
-        const profile = parsed.profile;
-        const settings = parsed.settings;
-
-        if (
-          typeof profile.email !== 'string' ||
-          typeof profile.bio !== 'string' ||
-          typeof profile.location !== 'string' ||
-          (settings.theme !== undefined &&
-            !['light', 'dark', 'system'].includes(settings.theme))
-        ) {
-          throw new Error('Backup contains invalid profile or settings');
-        }
-      }
-
-      // Merge by ID. Existing artwork is never replaced.
-      setArtworks(current => {
-        const merged = new Map(current.map(art => [art.id, art]));
-
-        restored.forEach(art => {
-          if (!merged.has(art.id)) {
-            merged.set(art.id, art);
-          }
+      setArtworks((current) => {
+        const merged = new Map(current.map((art) => [art.id, art]));
+        restored.forEach((art) => {
+          if (!merged.has(art.id)) merged.set(art.id, art);
         });
-
         return Array.from(merged.values());
       });
 
-      // Restore profile fields only when the current field is empty.
-      if (isCurrentBackup) {
-        if (!profileEmail.trim() && parsed.profile.email.trim()) {
-          setProfileEmail(parsed.profile.email);
-        }
-
-        if (!profileBio.trim() && parsed.profile.bio.trim()) {
-          setProfileBio(parsed.profile.bio);
-        }
-
-        if (!profileLocation.trim() && parsed.profile.location.trim()) {
-          setProfileLocation(parsed.profile.location);
-        }
-
-        // Do not replace an existing non-default theme preference.
-        if (theme === 'system' && parsed.settings.theme) {
-          setTheme(parsed.settings.theme);
+      const profile = parsed.profile;
+      if (profile && typeof profile === 'object') {
+        if (!profileEmail.trim() && typeof profile.email === 'string') setProfileEmail(profile.email);
+        if (!profileBio.trim() && typeof profile.bio === 'string') setProfileBio(profile.bio);
+        if (!profileLocation.trim() && typeof profile.location === 'string') {
+          setProfileLocation(profile.location);
         }
       }
 
-      // Orders are included in the backup for reference, but restoring
-      // never changes live orders, payments, or transactions.
-      Alert.alert(
-        'Restore complete',
-        'Missing artwork and empty profile fields were restored where possible. Existing artwork, profile values, orders and transactions were preserved.',
-      );
+      setNotice('Restore complete. Existing artwork, profile values and orders were preserved.');
     } catch {
       Alert.alert(
         'Restore failed',
         'The backup is invalid, corrupted, or contains unsupported data. Nothing was restored.',
       );
     }
-  };
+  }
 
-  if (user && user.role !== 'ARTIST' && user.role !== 'ADMIN') {
+  /* ---------- section renderers ---------- */
+
+  function renderArtwork() {
     return (
-      <View style={styles.center}>
-        <Text style={styles.title}>Artist access only</Text>
-        <Pressable style={styles.button} onPress={() => router.replace('/profile')}>
-          <Text style={styles.buttonText}>Back to Profile</Text>
-        </Pressable>
-      </View>
+      <>
+        <Heading
+          title="My Artwork"
+          subtitle="Select an artwork to update its details."
+          colors={colors}
+        />
+
+        {artworks.length ? artworks.map((art) => {
+          const editing = editingId === art.id && draft;
+
+          return (
+            <View
+              key={art.id}
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              {editing && draft ? (
+                <>
+                  {draft.image ? (
+                    <Image source={{ uri: draft.image }} style={styles.artImage} resizeMode="cover" />
+                  ) : null}
+                  <ActionButton
+                    title={draft.image ? 'Change artwork image' : 'Choose artwork image'}
+                    icon="image-outline"
+                    onPress={() => void chooseDraftImage()}
+                    colors={colors}
+                    variant="outline"
+                  />
+                  <Field
+                    label="Artwork title"
+                    value={draft.title}
+                    onChangeText={(title) => setDraft({ ...draft, title })}
+                    colors={colors}
+                  />
+                  <Field
+                    label="Category"
+                    value={draft.category}
+                    onChangeText={(category) => setDraft({ ...draft, category })}
+                    colors={colors}
+                  />
+                  <Field
+                    label={'Price (GH\u20B5)'}
+                    value={draft.price}
+                    onChangeText={(price) => setDraft({ ...draft, price })}
+                    keyboardType="decimal-pad"
+                    colors={colors}
+                  />
+                  <Field
+                    label="Description"
+                    value={draft.description}
+                    onChangeText={(description) => setDraft({ ...draft, description })}
+                    multiline
+                    colors={colors}
+                  />
+                  <ActionButton
+                    title={busy ? 'Saving...' : 'Save changes'}
+                    icon="checkmark-circle-outline"
+                    onPress={() => void saveEdit()}
+                    disabled={busy}
+                    colors={colors}
+                  />
+                  <ActionButton
+                    title="Cancel"
+                    icon="close-outline"
+                    onPress={() => {
+                      setEditingId(null);
+                      setDraft(null);
+                    }}
+                    colors={colors}
+                    variant="outline"
+                  />
+                </>
+              ) : (
+                <>
+                  {art.image ? (
+                    <Image source={{ uri: art.image }} style={styles.artImage} resizeMode="cover" />
+                  ) : (
+                    <View style={[styles.artPlaceholder, { backgroundColor: colors.soft }]}>
+                      <Ionicons name="image-outline" size={38} color={colors.accent} />
+                      <Text style={[styles.muted, { color: colors.muted }]}>No image yet</Text>
+                    </View>
+                  )}
+
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.cardTitle, { color: colors.text }]}>{art.title}</Text>
+                      <Text style={[styles.muted, { color: colors.muted }]}>{art.category}</Text>
+                    </View>
+                    <View style={[styles.statusPill, { backgroundColor: colors.soft }]}>
+                      <Text style={[styles.statusText, { color: colors.accent }]}>
+                        {art.status.toUpperCase()}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={[styles.price, { color: colors.accent }]}>{money(art.price)}</Text>
+                  {!!art.description && (
+                    <Text style={[styles.bodyText, { color: colors.muted }]}>{art.description}</Text>
+                  )}
+
+                  <View style={styles.row}>
+                    <ActionButton
+                      title="Edit"
+                      icon="create-outline"
+                      onPress={() => {
+                        setEditingId(art.id);
+                        setDraft({ ...art });
+                      }}
+                      colors={colors}
+                      variant="outline"
+                      flex
+                    />
+                    <ActionButton
+                      title={art.status === 'Published' ? 'Unpublish' : 'Publish'}
+                      icon={art.status === 'Published' ? 'eye-off-outline' : 'cloud-upload-outline'}
+                      onPress={() => void togglePublish(art)}
+                      disabled={busy}
+                      colors={colors}
+                      flex
+                    />
+                  </View>
+                  <ActionButton
+                    title="Delete artwork"
+                    icon="trash-outline"
+                    onPress={() => confirmDelete(art)}
+                    colors={colors}
+                    variant="danger"
+                  />
+                </>
+              )}
+            </View>
+          );
+        }) : (
+          <EmptyState
+            icon="images-outline"
+            title="No artwork yet"
+            detail="Artwork saved to your artist account will appear here."
+            action="Add Artwork"
+            onAction={() => setSection('add')}
+            colors={colors}
+          />
+        )}
+      </>
     );
   }
 
-  return (
-    <SafeAreaContainer style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable style={styles.back} onPress={() => router.replace('/profile')}>
-          <Ionicons name="arrow-back" size={19} color="#5C5148" />
-          <Text style={styles.backText}>Profile</Text>
-        </Pressable>
+  function renderAdd() {
+    return (
+      <>
+        <Heading
+          title="Add Artwork"
+          subtitle="Create a new listing. New listings start as drafts."
+          colors={colors}
+        />
 
-        <View style={styles.headingRow}>
-          <View style={styles.headingIcon}>
-            <Ionicons name="color-palette-outline" size={25} color="#BD6D4E" />
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Field
+            label="Artwork title *"
+            value={newTitle}
+            onChangeText={setNewTitle}
+            placeholder="e.g. Quiet Horizons"
+            colors={colors}
+          />
+          <Field
+            label="Category *"
+            value={newCategory}
+            onChangeText={setNewCategory}
+            placeholder="e.g. Painting, Photography"
+            colors={colors}
+          />
+          <Field
+            label={'Price (GH\u20B5) *'}
+            value={newPrice}
+            onChangeText={setNewPrice}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            colors={colors}
+          />
+          <Field
+            label="Description"
+            value={newDescription}
+            onChangeText={setNewDescription}
+            placeholder="Describe the artwork."
+            multiline
+            colors={colors}
+          />
+
+          {newImage ? (
+            <Image source={{ uri: newImage }} style={styles.artImage} resizeMode="cover" />
+          ) : null}
+          <ActionButton
+            title={newImage ? 'Change Artwork Image' : 'Choose Artwork Image'}
+            icon="image-outline"
+            onPress={() => void chooseNewImage()}
+            colors={colors}
+            variant="outline"
+          />
+          <ActionButton
+            title={busy ? 'Creating...' : 'Save as Draft'}
+            icon="save-outline"
+            onPress={() => void createArtwork()}
+            disabled={busy}
+            colors={colors}
+          />
+        </View>
+      </>
+    );
+  }
+
+  function renderOrders() {
+    return (
+      <>
+        <Heading
+          title="Sales & Orders"
+          subtitle="Orders associated with your artist account."
+          colors={colors}
+        />
+
+        {orders.length ? orders.map((order) => (
+          <View
+            key={order.id}
+            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <View style={styles.rowBetween}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                Order #{order.id.slice(-8)}
+              </Text>
+              <View style={[styles.statusPill, { backgroundColor: colors.soft }]}>
+                <Text style={[styles.statusText, { color: colors.accent }]}>
+                  {(order.status || 'PENDING').replace(/_/g, ' ').toUpperCase()}
+                </Text>
+              </View>
+            </View>
+            {!!order.artworkTitle && (
+              <Text style={[styles.bodyText, { color: colors.text }]}>{order.artworkTitle}</Text>
+            )}
+            <Text style={[styles.price, { color: colors.accent }]}>{money(orderTotal(order))}</Text>
+            <Text style={[styles.muted, { color: colors.muted }]}>
+              Placed {dateLabel(order.createdAt)}
+            </Text>
           </View>
-          <View style={styles.headingCopy}>
-            <Text style={styles.eyebrow}>ARTIST-WRLD STUDIO</Text>
-            <Text style={styles.title}>Artist Dashboard</Text>
-          </View>
+        )) : (
+          <EmptyState
+            icon="receipt-outline"
+            title="No orders yet"
+            detail="Orders for your artwork will appear here when buyers place them."
+            colors={colors}
+          />
+        )}
+      </>
+    );
+  }
+
+  function renderEarnings() {
+    const total = orders.reduce((sum, order) => sum + orderTotal(order), 0);
+
+    return (
+      <>
+        <Heading
+          title="Earnings"
+          subtitle="Order values are not the same as confirmed payments or payouts."
+          colors={colors}
+        />
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Total order value</Text>
+          <Text style={[styles.bigNumber, { color: colors.text }]}>{money(total)}</Text>
+          <Text style={[styles.muted, { color: colors.muted }]}>
+            Calculated from the order totals returned by your account. This is not a verified payout balance.
+          </Text>
         </View>
 
-        <Text style={styles.subtitle}>
-          {user?.fullName ? `Welcome back, ${user.fullName}. Manage your creative work here.` : 'Manage your artwork, orders, earnings and studio settings.'}
-        </Text>
-
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{artworks.length}</Text>
-            <Text style={styles.statLabel}>My artworks</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>GH₵</Text>
-            <Text style={styles.statLabel}>Prices in cedis</Text>
-          </View>
-        </View>
-
-        <Text style={styles.navigationLabel}>STUDIO MENU</Text>
-        <View style={styles.tabs}>
-          {([
-            ['profile', 'person-outline', 'My Profile'],
-            ['artwork', 'images-outline', 'My Artwork'],
-            ['add', 'add-circle-outline', 'Add Artwork'],
-            ['orders', 'receipt-outline', 'Sales & Orders'],
-            ['earnings', 'wallet-outline', 'Earnings'],
-            ['messages', 'chatbubbles-outline', 'Messages'],
-            ['settings', 'settings-outline', 'Settings'],
-          ] as const).map(([key, icon, label]) => (
-            <Pressable
-              key={key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: section === key }}
-              style={[styles.tab, section === key && styles.activeTab]}
-              onPress={() => setSection(key)}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Order history</Text>
+          {orders.length ? orders.map((order) => (
+            <View
+              key={order.id}
+              style={[styles.listRow, { borderBottomColor: colors.border }]}
             >
-              <Ionicons
-                name={icon}
-                size={18}
-                color={section === key ? '#FFFFFF' : '#BD6D4E'}
-              />
-              <Text style={[styles.tabText, section === key && styles.activeTabText]}>
-                {label}
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.bodyText, { color: colors.text }]}>
+                  Order #{order.id.slice(-8)}
+                </Text>
+                <Text style={[styles.muted, { color: colors.muted }]}>
+                  {(order.status ?? 'Status unavailable').replace(/_/g, ' ')}
+                </Text>
+              </View>
+              <Text style={[styles.price, { color: colors.accent, marginTop: 0 }]}>
+                {money(orderTotal(order))}
               </Text>
-            </Pressable>
-          ))}
+            </View>
+          )) : (
+            <Text style={[styles.muted, { color: colors.muted }]}>
+              No order history is available yet.
+            </Text>
+          )}
+        </View>
+      </>
+    );
+  }
+
+  function renderMessages() {
+    return (
+      <>
+        <Heading
+          title="Messages"
+          subtitle="Contact buyers and review your conversations."
+          colors={colors}
+        />
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Compose message</Text>
+          <Field
+            label="Recipient account ID"
+            value={messageRecipient}
+            onChangeText={setMessageRecipient}
+            placeholder="Recipient user ID"
+            autoCapitalize="none"
+            colors={colors}
+          />
+          <Field
+            label="Subject"
+            value={messageSubject}
+            onChangeText={setMessageSubject}
+            placeholder="Message subject"
+            colors={colors}
+          />
+          <Field
+            label="Message"
+            value={messageBody}
+            onChangeText={setMessageBody}
+            placeholder="Write your message..."
+            multiline
+            colors={colors}
+          />
+          <ActionButton
+            title={busy ? 'Sending...' : 'Send Message'}
+            icon="send-outline"
+            onPress={() => void sendMessage()}
+            disabled={busy}
+            colors={colors}
+          />
         </View>
 
-        {section === 'profile' ? (
-          <>
-            <Text style={styles.sectionTitle}>My Profile</Text>
-            <Text style={styles.helper}>Manage the details buyers see about you.</Text>
-            <View style={styles.card}>
-              <Text style={styles.fieldLabel}>Profile image</Text>
-              <Pressable style={styles.button} onPress={selectProfileImage}>
-                <Text style={styles.buttonText}>
-                  {profileImage ? 'Change Profile Image' : 'Choose Profile Image'}
+        <Text style={[styles.sectionHeading, { color: colors.text }]}>Inbox & sent</Text>
+
+        {messages.length ? messages.map((message) => {
+          const incoming = message.recipientId === user?.id;
+
+          return (
+            <Pressable
+              key={message.id}
+              onPress={() => {
+                if (incoming && !message.readAt) void markMessageRead(message);
+                Alert.alert(
+                  message.subject,
+                  `${incoming ? 'From' : 'To'} account: ${incoming ? message.senderId : message.recipientId}\n\n${message.body}`,
+                );
+              }}
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+                  {message.subject}
                 </Text>
-              </Pressable>
-              {profileImage ? (
-                <Text style={styles.helper}>Profile image selected. Press Save Profile to upload it.</Text>
-              ) : null}
-
-              <Text style={styles.fieldLabel}>Full name</Text>
-              <TextInput
-                style={styles.input}
-                value={user?.fullName ?? ''}
-                editable={false}
-              />
-
-              <Text style={styles.fieldLabel}>Email</Text>
-              <TextInput
-                style={styles.input}
-                value={profileEmail}
-                onChangeText={setProfileEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-
-              <Text style={styles.fieldLabel}>Studio location</Text>
-              <TextInput
-                style={styles.input}
-                value={profileLocation}
-                onChangeText={setProfileLocation}
-                placeholder="City or region"
-              />
-
-              <Text style={styles.fieldLabel}>Artist biography</Text>
-              <TextInput
-                style={[styles.input, styles.multiline]}
-                value={profileBio}
-                onChangeText={setProfileBio}
-                multiline
-                placeholder="Tell buyers about your art and creative practice."
-              />
-
-              <Pressable
-                style={styles.button}
-                onPress={saveArtistProfile}
-                disabled={profileSaving}
-              >
-                <Text style={styles.buttonText}>
-                  {profileSaving ? 'Saving...' : 'Save Profile'}
-                </Text>
-              </Pressable>
-
-              <Text style={styles.notice}>
-                Publishing requires artist approval. You can save drafts while you prepare your artwork.
-              </Text>
-            </View>
-          </>
-        ) : section === 'add' ? (
-          <>
-            <Text style={styles.sectionTitle}>Add Artwork</Text>
-            <Text style={styles.helper}>Create a new artwork listing. New listings start as drafts.</Text>
-            <View style={styles.card}>
-              <Text style={styles.fieldLabel}>Artwork title *</Text>
-              <TextInput
-                style={styles.input}
-                value={newTitle}
-                onChangeText={setNewTitle}
-                placeholder="e.g. Quiet Horizons"
-              />
-
-              <Text style={styles.fieldLabel}>Category *</Text>
-              <TextInput
-                style={styles.input}
-                value={newCategory}
-                onChangeText={setNewCategory}
-                placeholder="e.g. Painting, Photography"
-              />
-
-              <Text style={styles.fieldLabel}>Price (GH₵) *</Text>
-              <TextInput
-                style={styles.input}
-                value={newPrice}
-                onChangeText={setNewPrice}
-                keyboardType="decimal-pad"
-                placeholder="0.00"
-              />
-
-              <Text style={styles.fieldLabel}>Artwork image (optional)</Text>
-              <Pressable style={styles.button} onPress={() => { void selectArtworkImage('new'); }}>
-                <Text style={styles.buttonText}>
-                  {newImage.startsWith('data:image/') ? 'Change Artwork Image' : 'Choose Artwork Image'}
-                </Text>
-              </Pressable>
-              {newImage ? (
-                <>
-                  <Image
-                    source={{ uri: newImage }}
-                    style={{ width: '100%', height: 190, borderRadius: 12, marginTop: 12 }}
-                    resizeMode="cover"
-                  />
-                  <Text style={styles.helper}>Artwork image selected.</Text>
-                </>
-              ) : null}
-
-              <Text style={styles.fieldLabel}>Description</Text>
-              <TextInput
-                style={[styles.input, styles.multiline]}
-                value={newDescription}
-                onChangeText={setNewDescription}
-                multiline
-                placeholder="Describe the artwork."
-              />
-
-              <Pressable
-                style={styles.button}
-                onPress={createNewArtwork}
-                disabled={creatingArtwork}
-              >
-                <Text style={styles.buttonText}>
-                  {creatingArtwork ? 'Creating...' : 'Save as Draft'}
-                </Text>
-              </Pressable>
-            </View>
-          </>
-        ) : section === 'orders' ? (
-          <>
-            <Text style={styles.sectionTitle}>Sales & Orders</Text>
-            <Text style={styles.helper}>Orders associated with your artist account.</Text>
-
-            {ordersLoading ? (
-              <Text style={styles.helper}>Loading orders...</Text>
-            ) : ordersError ? (
-              <View style={styles.card}>
-                <Text style={styles.description}>{ordersError}</Text>
-              </View>
-            ) : orders.length === 0 ? (
-              <View style={styles.card}>
-                <Text style={styles.artTitle}>No orders yet</Text>
-                <Text style={styles.description}>
-                  Orders for your artwork will appear here when buyers place them.
-                </Text>
-              </View>
-            ) : orders.map(order => (
-              <View style={styles.card} key={order.id}>
-                <Text style={styles.artTitle}>
-                  Order #{order.id.slice(0, 10)}
-                </Text>
-                <Text style={styles.description}>
-                  Status: {order.status ?? 'Status unavailable'}
-                </Text>
-                {order.artworkTitle ? (
-                  <Text style={styles.description}>Artwork: {order.artworkTitle}</Text>
-                ) : null}
-                <Text style={styles.price}>
-                  GH₵ {Number(order.total ?? order.totalAmount ?? order.amount ?? 0).toLocaleString()}
-                </Text>
-                {order.createdAt ? (
-                  <Text style={styles.helper}>
-                    {new Date(order.createdAt).toLocaleDateString()}
-                  </Text>
-                ) : null}
-              </View>
-            ))}
-          </>
-        ) : section === 'earnings' ? (
-          <>
-            <Text style={styles.sectionTitle}>Earnings</Text>
-            <Text style={styles.helper}>
-              Order values are not the same as confirmed payments or payouts.
-            </Text>
-            <View style={styles.card}>
-              <Text style={styles.artTitle}>Total order value</Text>
-              <Text style={styles.statNumber}>
-                GH₵ {orders.reduce(
-                  (sum, order) => sum + Number(order.total ?? order.totalAmount ?? order.amount ?? 0),
-                  0,
-                ).toLocaleString()}
-              </Text>
-              <Text style={styles.description}>
-                Calculated from the order totals returned by your account API. This is not a verified payout balance.
-              </Text>
-            </View>
-            <View style={styles.card}>
-              <Text style={styles.artTitle}>Order history</Text>
-              {ordersLoading ? (
-                <Text style={styles.helper}>Loading order history...</Text>
-              ) : orders.length === 0 ? (
-                <Text style={styles.description}>No order history is available yet.</Text>
-              ) : orders.map(order => (
-                <View key={order.id} style={styles.messageRow}>
-                  <Text style={styles.editText}>Order #{order.id.slice(0, 10)}</Text>
-                  <Text style={styles.description}>
-                    GH₵ {Number(order.total ?? order.totalAmount ?? order.amount ?? 0).toLocaleString()}
-                    {' · '}{order.status ?? 'Status unavailable'}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </>
-        ) : section === 'messages' ? (
-          <>
-            <Text style={styles.sectionTitle}>Messages</Text>
-            <Text style={styles.helper}>
-                View conversations and send a message using the recipient&apos;s account ID.
-            </Text>
-
-            <View style={styles.card}>
-              <Text style={styles.artTitle}>Compose Message</Text>
-              <Text style={styles.fieldLabel}>Recipient account ID</Text>
-              <TextInput
-                style={styles.input}
-                value={messageRecipient}
-                onChangeText={setMessageRecipient}
-                autoCapitalize="none"
-                placeholder="Recipient user ID"
-              />
-
-              <Text style={styles.fieldLabel}>Subject</Text>
-              <TextInput
-                style={styles.input}
-                value={messageSubject}
-                onChangeText={setMessageSubject}
-                placeholder="Message subject"
-              />
-
-              <Text style={styles.fieldLabel}>Message</Text>
-              <TextInput
-                style={[styles.input, styles.multiline]}
-                value={messageBody}
-                onChangeText={setMessageBody}
-                multiline
-                placeholder="Write your message..."
-              />
-
-              <Pressable
-                style={styles.button}
-                onPress={sendDashboardMessage}
-                disabled={sendingMessage}
-              >
-                <Text style={styles.buttonText}>
-                  {sendingMessage ? 'Sending...' : 'Send Message'}
-                </Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.sectionTitle}>Inbox & Sent</Text>
-            {messagesLoading ? (
-              <Text style={styles.helper}>Loading messages...</Text>
-            ) : messages.length === 0 ? (
-              <View style={styles.card}>
-                <Text style={styles.description}>No messages available yet.</Text>
-              </View>
-            ) : messages.map(message => (
-              <View style={styles.card} key={message.id}>
-                <Text style={styles.artTitle}>{message.subject}</Text>
-                <Text style={styles.helper}>
-                  {message.senderId === user?.id ? 'Sent' : 'Received'}
-                  {' · '}
-                  {message.createdAt ? new Date(message.createdAt).toLocaleDateString() : 'Date unavailable'}
-                </Text>
-                <Text style={styles.description}>{message.body}</Text>
-              </View>
-            ))}
-          </>
-        ) : section === 'artwork' ? (
-          <>
-            <Text style={styles.sectionTitle}>My Artwork</Text>
-            <Text style={styles.helper}>Select an artwork to update its details.</Text>
-            {loading ? (
-              <Text style={styles.helper}>Loading your artwork...</Text>
-            ) : loadError ? (
-              <View style={styles.card}>
-                <Text style={styles.description}>{loadError}</Text>
-                <Pressable
-                  style={styles.editButton}
-                  onPress={() => router.replace('/artist-dashboard')}
-                >
-                  <Text style={styles.editText}>Try again</Text>
-                </Pressable>
-              </View>
-            ) : artworks.length === 0 ? (
-              <View style={styles.card}>
-                <Text style={styles.artTitle}>No artwork yet</Text>
-                <Text style={styles.description}>
-                  Artwork saved to your artist account will appear here.
-                </Text>
-              </View>
-            ) : null}
-
-            {!loading && !loadError && artworks.map(art => (
-              <View key={art.id} style={styles.card}>
-                {editingId === art.id && draft ? (
-                  <>
-                    {draft.image ? (
-                      <Image
-                        source={{ uri: draft.image }}
-                        style={{ width: '100%', height: 190, borderRadius: 12, marginBottom: 8 }}
-                        resizeMode="cover"
-                      />
-                    ) : null}
-                    <Pressable style={styles.editButton} onPress={() => selectArtworkImage('edit')}>
-                      <Ionicons name="image-outline" size={17} color="#A85C40" />
-                      <Text style={styles.editText}>
-                        {draft.image ? 'Change artwork image' : 'Choose artwork image'}
-                      </Text>
-                    </Pressable>
-                    <Text style={styles.fieldLabel}>Artwork title</Text>
-                    <TextInput style={styles.input} value={draft.title} onChangeText={title => setDraft({ ...draft, title })} />
-                    <Text style={styles.fieldLabel}>Category</Text>
-                    <TextInput style={styles.input} value={draft.category} onChangeText={category => setDraft({ ...draft, category })} />
-                    <Text style={styles.fieldLabel}>Price (GH₵)</Text>
-                    <TextInput style={styles.input} value={draft.price} keyboardType="decimal-pad" onChangeText={price => setDraft({ ...draft, price })} />
-                    <Text style={styles.fieldLabel}>Description</Text>
-                    <TextInput style={[styles.input, styles.multiline]} value={draft.description} multiline onChangeText={description => setDraft({ ...draft, description })} />
-                    <View style={styles.actions}>
-                      <Pressable
-                        style={styles.button}
-                        onPress={saveEdit}
-                        disabled={saving}
-                      >
-                        <Text style={styles.buttonText}>
-                          {saving ? 'Saving...' : 'Save changes'}
-                        </Text>
-                      </Pressable>
-                      <Pressable style={styles.cancelButton} onPress={() => { setEditingId(null); setDraft(null); }}>
-                        <Text style={styles.cancelText}>Cancel</Text>
-                      </Pressable>
-                    </View>
-                  </>
-                ) : (
-                  <>
-                    {art.image ? (
-                      <Image
-                        source={{ uri: art.image }}
-                        style={{ width: '100%', height: 190, borderRadius: 12, marginBottom: 12 }}
-                        resizeMode="cover"
-                      />
-                    ) : null}
-                    <View style={styles.artHeading}>
-                      {!art.image ? <View style={styles.artIcon}><Ionicons name="image-outline" size={23} color="#BD6D4E" /></View> : null}
-                      <View style={styles.artInfo}>
-                        <Text style={styles.artTitle}>{art.title}</Text>
-                        <Text style={styles.category}>{art.category}</Text>
-                      </View>
-                      <Text style={styles.price}>GH₵ {Number(art.price).toLocaleString()}</Text>
-                    </View>
-                    <Text style={styles.description}>{art.description}</Text>
-                    <Text style={[styles.helper, { fontWeight: '800', marginTop: 10 }]}>
-                      Status: {art.status}
-                    </Text>
-                    <Pressable style={styles.editButton} onPress={() => startEdit(art)}>
-                      <Ionicons name="create-outline" size={17} color="#A85C40" />
-                      <Text style={styles.editText}>Edit artwork</Text>
-                    </Pressable>
-                    <Pressable style={styles.button} onPress={() => updateArtworkStatus(art)}>
-                      <Text style={styles.buttonText}>
-                        {art.status === 'Published' ? 'Unpublish artwork' : 'Publish artwork'}
-                      </Text>
-                    </Pressable>
-                    <Pressable style={styles.restoreButton} onPress={() => deleteArtwork(art)}>
-                      <Text style={styles.buttonText}>Delete artwork</Text>
-                    </Pressable>
-                  </>
+                {incoming && !message.readAt && (
+                  <View style={[styles.statusPill, { backgroundColor: colors.soft }]}>
+                    <Text style={[styles.statusText, { color: colors.accent }]}>UNREAD</Text>
+                  </View>
                 )}
               </View>
-            ))}
-          </>
-        ) : (
-          <>
-            <Text style={styles.sectionTitle}>Studio Settings</Text>
-            <View style={styles.card}>
-              <Text style={styles.artTitle}>Interface Theme</Text>
-              <Text style={styles.helper}>Choose how Artist-Wrld looks on this device.</Text>
-              {(['light', 'dark', 'system'] as const).map(option => (
-                <Pressable
-                  key={option}
-                  style={[styles.themeOption, theme === option && styles.themeOptionActive]}
-                  onPress={() => changeTheme(option)}
-                >
-                  <Ionicons
-                    name={theme === option ? 'radio-button-on' : 'radio-button-off'}
-                    size={19}
-                    color="#A85C40"
-                  />
-                  <Text style={styles.editText}>
-                    {option === 'system' ? 'System Default' : option === 'light' ? 'Light Theme' : 'Dark Theme'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.card}>
-              <View style={styles.settingHeading}>
-                <Ionicons name="cloud-download-outline" size={23} color="#BD6D4E" />
-                <View style={styles.artInfo}>
-                  <Text style={styles.artTitle}>Backup & Restore</Text>
-                  <Text style={styles.helper}>Back up your artwork or restore missing items.</Text>
-                </View>
+              <Text style={[styles.muted, { color: colors.muted }]}>
+                {incoming ? 'Received' : 'Sent'}{' \u00B7 '}{dateLabel(message.createdAt)}
+              </Text>
+              <Text style={[styles.bodyText, { color: colors.text }]} numberOfLines={3}>
+                {message.body}
+              </Text>
+            </Pressable>
+          );
+        }) : (
+          <EmptyState
+            icon="chatbubbles-outline"
+            title="No messages yet"
+            detail="Messages you send and receive will appear here."
+            colors={colors}
+          />
+        )}
+      </>
+    );
+  }
+
+  function renderProfile() {
+    return (
+      <>
+        <Heading
+          title="My Profile"
+          subtitle="Manage the details buyers see about you."
+          colors={colors}
+        />
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.profileHeader}>
+            {profileImage ? (
+              <Image source={{ uri: profileImage }} style={styles.avatar} resizeMode="cover" />
+            ) : (
+              <View style={[styles.avatar, styles.center, { backgroundColor: colors.soft }]}>
+                <Ionicons name="person-outline" size={35} color={colors.accent} />
               </View>
-              <Pressable style={styles.button} onPress={createBackup}>
-                <Text style={styles.buttonText}>Create Backup</Text>
-              </Pressable>
-              <Text style={styles.fieldLabel}>Backup JSON</Text>
-              <TextInput
-                style={[styles.input, styles.multiline, styles.backupInput]}
-                value={backupText}
-                onChangeText={setBackupText}
-                multiline
-                placeholder="Your backup appears here. Paste a saved backup here to restore."
-                placeholderTextColor="#9A9187"
-                autoCapitalize="none"
-              />
-              <Pressable style={styles.restoreButton} onPress={() => Alert.alert(
-                'Restore artwork?',
-                'Restored items will be added without replacing existing artwork.',
-                [{ text: 'Cancel', style: 'cancel' }, { text: 'Restore', onPress: restoreBackup }]
-              )}>
-                <Text style={styles.buttonText}>Restore Backup</Text>
-              </Pressable>
-              <Text style={styles.notice}>
-                Note: artwork edits currently remain in this screen&apos;s session. Persistent saving and server-backed backups require the artwork API to be connected.
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                {profileName.trim() || user?.fullName || 'Artist'}
+              </Text>
+              <Text style={[styles.muted, { color: colors.muted }]}>Artist account</Text>
+            </View>
+          </View>
+
+          <ActionButton
+            title={profileImage ? 'Change Profile Image' : 'Choose Profile Image'}
+            icon="image-outline"
+            onPress={() => void chooseProfileImage()}
+            colors={colors}
+            variant="outline"
+          />
+          <Field
+            label="Full name"
+            value={profileName}
+            onChangeText={setProfileName}
+            placeholder="Your full name"
+            colors={colors}
+          />
+          <Field
+            label="Email"
+            value={profileEmail}
+            onChangeText={setProfileEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            colors={colors}
+          />
+          <Field
+            label="Studio location"
+            value={profileLocation}
+            onChangeText={setProfileLocation}
+            placeholder="City or region"
+            colors={colors}
+          />
+          <Field
+            label="Artist biography"
+            value={profileBio}
+            onChangeText={setProfileBio}
+            placeholder="Tell buyers about your art and creative practice."
+            multiline
+            colors={colors}
+          />
+          <ActionButton
+            title={busy ? 'Saving...' : 'Save Profile'}
+            icon="checkmark-circle-outline"
+            onPress={() => void saveProfile()}
+            disabled={busy}
+            colors={colors}
+          />
+          <Text style={[styles.notice, { color: colors.muted }]}>
+            Publishing requires artist approval. You can save drafts while you prepare your artwork.
+          </Text>
+        </View>
+      </>
+    );
+  }
+
+  function renderSettings() {
+    return (
+      <>
+        <Heading
+          title="Studio Settings"
+          subtitle="Personalise your studio and keep a copy of your data."
+          colors={colors}
+        />
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.settingHeading}>
+            <Ionicons name="contrast-outline" size={24} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Appearance</Text>
+              <Text style={[styles.muted, { color: colors.muted }]}>
+                Choose how Artist-Wrld looks. Saved on this device and synced to your account.
               </Text>
             </View>
+          </View>
+
+          <View style={styles.themeRow}>
+            {(['light', 'dark', 'system'] as Theme[]).map((item) => (
+              <Pressable
+                key={item}
+                onPress={() => void changeTheme(item)}
+                style={[
+                  styles.themeOption,
+                  {
+                    backgroundColor: theme === item ? colors.accent : colors.soft,
+                    borderColor: theme === item ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: theme === item ? '#FFFFFF' : colors.text, fontWeight: '700' }}>
+                  {item.charAt(0).toUpperCase() + item.slice(1)}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Pressable
+            onPress={() => setBackupExpanded((value) => !value)}
+            style={styles.settingHeading}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: backupExpanded }}
+          >
+            <Ionicons name="cloud-download-outline" size={25} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Backup & Restore</Text>
+              <Text style={[styles.muted, { color: colors.muted }]}>
+                Back up your artwork or restore missing items.
+              </Text>
+            </View>
+            <Ionicons
+              name={backupExpanded ? 'chevron-up' : 'chevron-down'}
+              size={20}
+              color={colors.muted}
+            />
+          </Pressable>
+
+          {backupExpanded && (
+            <View style={{ marginTop: 8 }}>
+              <ActionButton
+                title="Create Backup"
+                icon="cloud-upload-outline"
+                onPress={createBackup}
+                colors={colors}
+              />
+
+              <Text style={[styles.sectionHeading, { color: colors.text }]}>Saved backups</Text>
+              {savedBackups.length ? savedBackups.map((entry) => (
+                <View key={entry.id} style={[styles.listRow, { borderBottomColor: colors.border }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.bodyText, { color: colors.text }]}>
+                      {dateLabel(entry.createdAt)}
+                    </Text>
+                    <Text style={[styles.muted, { color: colors.muted }]}>
+                      {entry.artworkCount} artwork(s)
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      setBackupText(entry.json);
+                      setNotice('Backup loaded. Tap Restore Backup to use it.');
+                    }}
+                    style={[styles.smallButton, { backgroundColor: colors.accent }]}
+                  >
+                    <Text style={styles.smallButtonText}>Load</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => confirmDeleteSavedBackup(entry)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete backup"
+                    style={{
+                      width: 39,
+                      height: 37,
+                      borderRadius: 20,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name="trash-outline" size={19} color={colors.danger} />
+                  </Pressable>
+                </View>
+              )) : (
+                <Text style={[styles.muted, { color: colors.muted, marginVertical: 8 }]}>
+                  No saved backups yet. Tap Create Backup to save one.
+                </Text>
+              )}
+              <Field
+                label="Backup JSON"
+                value={backupText}
+                onChangeText={setBackupText}
+                placeholder="Your backup appears here. Paste a saved backup here to restore."
+                multiline
+                autoCapitalize="none"
+                colors={colors}
+              />
+              <ActionButton
+                title="Restore Backup"
+                icon="refresh-outline"
+                onPress={() =>
+                  Alert.alert(
+                    'Restore artwork?',
+                    'Restored items will be added without replacing existing artwork.',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Restore', onPress: restoreBackup },
+                    ],
+                  )
+                }
+                colors={colors}
+                variant="outline"
+              />
+              <Text style={[styles.notice, { color: colors.muted }]}>
+                Restoring only adds missing artwork and fills empty profile fields. Existing records and orders are never changed.
+              </Text>
+            </View>
+          )}
+        </View>
+      </>
+    );
+  }
+
+  /* ---------- gates ---------- */
+
+  if (isCheckingSession || !user) {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
+        <View style={styles.loadingScreen}>
+          <ActivityIndicator size="large" color={colors.accent} />
+          <Text style={[styles.muted, { color: colors.muted, marginTop: 12 }]}>
+            {isCheckingSession ? 'Checking your account...' : 'Redirecting to sign in...'}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (user.role !== 'ARTIST' && user.role !== 'ADMIN') {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
+        <View style={styles.loadingScreen}>
+          <Ionicons name="lock-closed-outline" size={35} color={colors.accent} />
+          <Text style={[styles.cardTitle, { color: colors.text, marginTop: 12 }]}>
+            Artist access only
+          </Text>
+          <ActionButton
+            title="Back to Profile"
+            icon="arrow-back-outline"
+            onPress={() => router.replace('/profile')}
+            colors={colors}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const unread = messages.filter(
+    (message) => message.recipientId === user.id && !message.readAt,
+  ).length;
+  const displayName = (profileName.trim() || user.fullName || '').trim();
+
+  return (
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} edges={['top']}>
+      <View style={[styles.topBar, { borderBottomColor: colors.border }]}>
+        <Pressable
+          onPress={() => router.replace('/profile')}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Profile"
+        >
+          <Ionicons name="arrow-back-outline" size={23} color={colors.accent} />
+          <Text style={[styles.backText, { color: colors.text }]}>Profile</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setSection('profile')}
+          style={[styles.topAvatar, { backgroundColor: colors.soft }]}
+          accessibilityRole="button"
+          accessibilityLabel="Open your profile"
+        >
+          {profileImage ? (
+            <Image source={{ uri: profileImage }} style={styles.topAvatarImage} resizeMode="cover" />
+          ) : (
+            <Ionicons name="person-outline" size={22} color={colors.accent} />
+          )}
+        </Pressable>
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.accent}
+          />
+        }
+      >
+        <View style={[styles.welcomeCard, { backgroundColor: colors.soft }]}>
+          <Text style={[styles.eyebrow, { color: colors.accent }]}>ARTIST-WRLD STUDIO</Text>
+          <Text style={[styles.welcomeTitle, { color: colors.text }]}>
+            Welcome back{displayName ? `, ${user.fullName.trim().split(/\s+/)[0]}` : ''}.
+          </Text>
+          <Text style={[styles.muted, { color: colors.muted }]}>
+            Manage your artwork, orders, earnings and studio settings.
+          </Text>
+        </View>
+
+        <View style={styles.statGrid}>
+          <StatCard
+            label="My artworks"
+            value={String(artworks.length)}
+            icon="images-outline"
+            colors={colors}
+            onPress={() => setSection('artwork')}
+          />
+          <StatCard
+            label="Orders"
+            value={String(orders.length)}
+            icon="receipt-outline"
+            colors={colors}
+            onPress={() => setSection('orders')}
+          />
+          <StatCard
+            label="Unread"
+            value={String(unread)}
+            icon="chatbubble-outline"
+            colors={colors}
+            onPress={() => setSection('messages')}
+          />
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sectionNav}
+        >
+          {SECTIONS.map((item) => {
+            const selected = section === item.key;
+
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => setSection(item.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                style={[
+                  styles.sectionTab,
+                  {
+                    backgroundColor: selected ? colors.accent : colors.card,
+                    borderColor: selected ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons name={item.icon} size={18} color={selected ? '#FFFFFF' : colors.accent} />
+                <Text
+                  style={{
+                    color: selected ? '#FFFFFF' : colors.text,
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {!!notice && (
+          <View style={[styles.noticeBox, { backgroundColor: colors.soft }]}>
+            <Text style={[styles.bodyText, { color: colors.text, flex: 1 }]}>{notice}</Text>
+            <Pressable onPress={() => setNotice('')}>
+              <Ionicons name="close" size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+        )}
+
+        {!!loadError && (
+          <View style={[styles.errorBox, { borderColor: colors.border }]}>
+            <Ionicons name="alert-circle-outline" size={21} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Some data could not load</Text>
+              <Text style={[styles.muted, { color: colors.muted }]}>{loadError}</Text>
+            </View>
+            <Pressable onPress={() => void handleRefresh()}>
+              <Ionicons name="refresh-outline" size={21} color={colors.accent} />
+            </Pressable>
+          </View>
+        )}
+
+        {loading ? (
+          <View style={styles.loadingInline}>
+            <ActivityIndicator size="large" color={colors.accent} />
+            <Text style={[styles.muted, { color: colors.muted }]}>Loading your studio...</Text>
+          </View>
+        ) : (
+          <>
+            {section === 'artwork' && renderArtwork()}
+            {section === 'add' && renderAdd()}
+            {section === 'orders' && renderOrders()}
+            {section === 'earnings' && renderEarnings()}
+            {section === 'messages' && renderMessages()}
+            {section === 'profile' && renderProfile()}
+            {section === 'settings' && renderSettings()}
           </>
         )}
       </ScrollView>
+
       <BottomNavigation />
-    </SafeAreaContainer>
+    </SafeAreaView>
+  );
+}
+
+/* ---------- shared components ---------- */
+
+function Heading({
+  title,
+  subtitle,
+  colors,
+}: {
+  title: string;
+  subtitle: string;
+  colors: Colors;
+}) {
+  return (
+    <View style={styles.headingBlock}>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+      <Text style={[styles.muted, { color: colors.muted }]}>{subtitle}</Text>
+    </View>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  multiline = false,
+  editable = true,
+  keyboardType = 'default',
+  autoCapitalize,
+  colors,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder?: string;
+  multiline?: boolean;
+  editable?: boolean;
+  keyboardType?: 'default' | 'email-address' | 'decimal-pad';
+  autoCapitalize?: 'none' | 'sentences';
+  colors: Colors;
+}) {
+  return (
+    <View style={styles.fieldBlock}>
+      <Text style={[styles.fieldLabel, { color: colors.text }]}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
+        multiline={multiline}
+        editable={editable}
+        keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize ?? (keyboardType === 'email-address' ? 'none' : 'sentences')}
+        style={[
+          styles.input,
+          {
+            backgroundColor: colors.input,
+            color: colors.text,
+            borderColor: colors.border,
+            opacity: editable ? 1 : 0.65,
+          },
+          multiline && styles.multiline,
+        ]}
+      />
+    </View>
+  );
+}
+
+function ActionButton({
+  title,
+  icon,
+  onPress,
+  disabled = false,
+  variant = 'solid',
+  flex = false,
+  colors,
+}: {
+  title: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  disabled?: boolean;
+  variant?: 'solid' | 'outline' | 'danger';
+  flex?: boolean;
+  colors: Colors;
+}) {
+  const solid = variant === 'solid';
+  const tint = variant === 'danger' ? colors.danger : colors.accent;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      style={[
+        styles.actionButton,
+        {
+          backgroundColor: solid ? colors.accent : 'transparent',
+          borderColor: solid ? colors.accent : tint,
+          borderWidth: 1,
+          opacity: disabled ? 0.65 : 1,
+        },
+        flex && { flex: 1 },
+      ]}
+    >
+      <Ionicons name={icon} size={19} color={solid ? '#FFFFFF' : tint} />
+      <Text style={[styles.actionButtonText, { color: solid ? '#FFFFFF' : tint }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  icon,
+  colors,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  colors: Colors;
+  onPress?: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+    >
+      <Ionicons name={icon} size={21} color={colors.accent} />
+      <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
+      <Text style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function EmptyState({
+  icon,
+  title,
+  detail,
+  action,
+  onAction,
+  colors,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  detail: string;
+  action?: string;
+  onAction?: () => void;
+  colors: Colors;
+}) {
+  return (
+    <View style={[styles.emptyState, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <Ionicons name={icon} size={38} color={colors.accent} />
+      <Text style={[styles.cardTitle, { color: colors.text, textAlign: 'center' }]}>{title}</Text>
+      <Text style={[styles.muted, { color: colors.muted, textAlign: 'center' }]}>{detail}</Text>
+      {!!action && !!onAction && (
+        <Pressable
+          onPress={onAction}
+          style={[styles.smallButton, { backgroundColor: colors.accent, marginTop: 6 }]}
+        >
+          <Text style={styles.smallButtonText}>{action}</Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#FAF9F6' },
-  headingRow: {
+  screen: { flex: 1 },
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: 17, paddingTop: 16, paddingBottom: 100, gap: 17 },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  loadingScreen: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 8 },
+  loadingInline: { alignItems: 'center', justifyContent: 'center', padding: 40, gap: 12 },
+
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 19,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    gap: 12,
   },
-  headingIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    backgroundColor: '#F3E6DE',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 13,
-  },
-  headingCopy: {
-    flex: 1,
-  },
-  deleteButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: '#F0C7C4', borderRadius: 11, padding: 11, marginTop: 9 },
-  deleteText: { color: '#B42318', fontSize: 13, fontWeight: '700' },
-  themeOption: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13, borderRadius: 10, marginTop: 7, backgroundColor: '#FBFAF7' },
-  themeOptionActive: { borderWidth: 1, borderColor: '#A85C40', backgroundColor: '#F8EDE7' },
-  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 32 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F8F6F1', padding: 24 },
-  back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingVertical: 10, paddingRight: 12, marginBottom: 20 },
-  backText: { color: '#BD6D4E', fontSize: 13, fontWeight: '600', marginLeft: 7 },
-  eyebrow: { color: '#BD6D4E', fontSize: 10, fontWeight: '700', letterSpacing: 1.3, marginBottom: 4 },
-  title: { color: '#302A26', fontSize: 23, fontWeight: '700' },
-  subtitle: { color: '#77716A', fontSize: 14, lineHeight: 21, marginTop: 14, marginBottom: 20 },
-  statsRow: { flexDirection: 'row', gap: 12, marginBottom: 24 },
-  statCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#EEE5DE', padding: 18 },
-  statNumber: { color: '#302A26', fontSize: 27, fontWeight: '700' },
-  statLabel: { color: '#77716A', fontSize: 12, marginTop: 3 },
-  navigationLabel: {
-    color: '#BD6D4E',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.3,
-    marginBottom: 9,
-  },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', padding: 4, gap: 8, borderRadius: 16, backgroundColor: '#F3E6DE', marginBottom: 20 },
-  tab: { flexGrow: 1, minWidth: 88, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 11, borderRadius: 20, borderWidth: 1, borderColor: '#E8DED6', backgroundColor: '#FFFFFF' },
-  activeTab: { backgroundColor: '#BD6D4E', borderColor: '#BD6D4E' },
-  tabText: { color: '#62584F', fontWeight: '600', fontSize: 12 },
-  activeTabText: { color: '#FFFFFF' },
-  sectionTitle: { color: '#302A26', fontSize: 21, fontWeight: '700', marginBottom: 5 },
-  helper: { color: '#82796F', fontSize: 12, lineHeight: 18, marginBottom: 14 },
-  card: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEE5DE', borderRadius: 16, padding: 18, marginTop: 12 },
-  artHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  artIcon: { width: 43, height: 43, borderRadius: 13, backgroundColor: '#F8EDE7', alignItems: 'center', justifyContent: 'center' },
-  artInfo: { flex: 1 },
-  artTitle: { color: '#302B25', fontSize: 15, fontWeight: '800' },
-  category: { color: '#92877B', fontSize: 12, marginTop: 4 },
-  price: { color: '#A85C40', fontSize: 12, fontWeight: '800' },
-  description: { color: '#777066', fontSize: 13, lineHeight: 20, marginTop: 13 },
-  editButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: '#E9D4C9', borderRadius: 11, padding: 11, marginTop: 15 },
-  editText: { color: '#A85C40', fontSize: 13, fontWeight: '700' },
-  fieldLabel: { color: '#62584E', fontSize: 12, fontWeight: '700', marginTop: 12, marginBottom: 6 },
-  input: { backgroundColor: '#FBFAF7', borderWidth: 1, borderColor: '#E7E0D6', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, color: '#302B25', fontSize: 14 },
-  multiline: { minHeight: 88, textAlignVertical: 'top' },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 15 },
-  button: { backgroundColor: '#A85C40', borderRadius: 11, alignItems: 'center', paddingVertical: 13, paddingHorizontal: 17, marginTop: 13 },
-  buttonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-  cancelButton: { justifyContent: 'center', paddingHorizontal: 12, marginTop: 13 },
-  cancelText: { color: '#777066', fontWeight: '700' },
-  settingHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 9 },
-  backupInput: { minHeight: 145, fontSize: 12 },
-  restoreButton: { backgroundColor: '#655B50', borderRadius: 11, alignItems: 'center', paddingVertical: 13, marginTop: 12 },
-  notice: { color: '#8A796A', fontSize: 11, lineHeight: 17, marginTop: 14 },
-  messageRow: { borderBottomWidth: 1, borderBottomColor: '#EEE7DE', paddingVertical: 10 },
+  backButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 12 },
+  backText: { fontSize: 16, fontWeight: '700', marginLeft: 8 },
+  topAvatar: { width: 43, height: 43, borderRadius: 22, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  topAvatarImage: { width: 43, height: 43, borderRadius: 22 },
+
+  welcomeCard: { borderRadius: 20, padding: 20, gap: 8 },
+  eyebrow: { fontSize: 10, letterSpacing: 2, fontWeight: '900' },
+  welcomeTitle: { fontSize: 25, lineHeight: 31, fontWeight: '800' },
+  muted: { fontSize: 13, lineHeight: 20 },
+  bodyText: { fontSize: 14, lineHeight: 21 },
+  sectionTitle: { fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
+  headingBlock: { gap: 5 },
+  sectionHeading: { fontSize: 17, fontWeight: '800', marginTop: 8, marginBottom: 4 },
+
+  statGrid: { flexDirection: 'row', gap: 9 },
+  statCard: { flex: 1, minWidth: 0, paddingVertical: 15, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, gap: 5 },
+  statValue: { fontSize: 23, fontWeight: '800' },
+  statLabel: { fontSize: 11, lineHeight: 15 },
+  bigNumber: { fontSize: 30, fontWeight: '800' },
+
+  sectionNav: { gap: 8, paddingRight: 6 },
+  sectionTab: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 30, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 11 },
+
+  noticeBox: { borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  errorBox: { borderWidth: 1, borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  notice: { fontSize: 11, lineHeight: 17, marginTop: 8 },
+
+  artImage: { width: '100%', height: 200, borderRadius: 12 },
+  artPlaceholder: { height: 150, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  price: { fontSize: 17, fontWeight: '800', marginTop: 3 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1 },
+
+  smallButton: { minHeight: 37, borderRadius: 22, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' },
+  smallButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+
+  card: { borderWidth: 1, borderRadius: 17, padding: 15, gap: 10 },
+  cardTitle: { fontSize: 16, lineHeight: 22, fontWeight: '800' },
+  statusPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
+  statusText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.4 },
+  emptyState: { alignItems: 'center', padding: 24, borderRadius: 17, borderWidth: 1, gap: 11 },
+
+  fieldBlock: { gap: 7, marginTop: 7 },
+  fieldLabel: { fontSize: 12, fontWeight: '800' },
+  input: { borderWidth: 1, borderRadius: 11, paddingHorizontal: 12, paddingVertical: 12, fontSize: 14, minHeight: 45 },
+  multiline: { minHeight: 100, textAlignVertical: 'top' },
+  actionButton: { minHeight: 46, borderRadius: 30, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 4 },
+  actionButtonText: { fontSize: 13, fontWeight: '800' },
+
+  profileHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 4 },
+  avatar: { width: 76, height: 76, borderRadius: 38 },
+  settingHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  themeRow: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  themeOption: { flex: 1, alignItems: 'center', borderRadius: 25, borderWidth: 1, paddingVertical: 11 },
 });
-
-
-
-

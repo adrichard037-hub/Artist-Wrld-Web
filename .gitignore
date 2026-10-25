@@ -53,3 +53,5 @@ backups/
 *.backup-*
 *.before-*
 *.repair-backup-*
+.vercel
+.env*

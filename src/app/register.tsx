@@ -12,10 +12,8 @@ import {
   View,
 } from 'react-native';
 import { Link, router } from 'expo-router';
+import { API_BASE_URL } from '@/lib/auth';
 import * as SecureStore from '@/lib/secure-storage';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
 
 type PublicRole = 'buyer' | 'artist' | 'delivery';
 
@@ -265,10 +263,10 @@ export default function RegisterScreen() {
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.replace('/home')}
+            onPress={() => router.replace('/login')}
             style={styles.backButton}
           >
-            <Text style={styles.backButtonText}>‹  Home</Text>
+            <Text style={styles.backButtonText}>‹  Sign in</Text>
           </Pressable>
 
           <Text style={styles.brand}>artist-wrld.</Text>
@@ -926,6 +924,5 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
 });
-
 
 

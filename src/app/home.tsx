@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import ProfileIsland from '@/components/profile-island';
+import { API_BASE_URL } from '@/lib/auth';
 
 const categories = [
   {
@@ -107,7 +108,6 @@ export default function HomeScreen() {
 
   useEffect(() => {
     let isMounted = true;
-    const apiBaseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
 
     async function loadHomepageData() {
       try {
@@ -115,8 +115,8 @@ export default function HomeScreen() {
         setHomeDataError('');
 
         const [artworkResponse, artistResponse] = await Promise.all([
-          fetch(`${apiBaseUrl}/api/artworks/public`),
-          fetch(`${apiBaseUrl}/api/artists/public`),
+          fetch(`${API_BASE_URL}/api/artworks/public`),
+          fetch(`${API_BASE_URL}/api/artists/public`),
         ]);
 
         if (!artworkResponse.ok || !artistResponse.ok) {
@@ -677,13 +677,6 @@ export default function HomeScreen() {
             Find the art you love. Share your creativity. Become part of a
             community that celebrates original work.
           </Text>
-          <Pressable
-            style={styles.joinButton}
-            onPress={() => router.navigate('/artists' as never)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.joinButtonText}>Join the community</Text>
-          </Pressable>
         </View>
 
 
@@ -821,9 +814,10 @@ const styles = StyleSheet.create({
   heroTitle: {
     color: '#292821',
     fontFamily: 'PlayfairDisplay_500Medium',
-    fontSize: 53,
-    lineHeight: 59,
-    letterSpacing: -2,
+    fontSize: 40,
+    lineHeight: 46,
+    letterSpacing: -1.5,
+    maxWidth: 280,
   },
   heroItalic: {
     color: '#BD6D4E',
@@ -837,7 +831,7 @@ const styles = StyleSheet.create({
     maxWidth: 340,
   },
   heroActions: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'stretch',
     gap: 8,
     marginTop: 22,
@@ -847,10 +841,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#292821',
     borderRadius: 999,
     minHeight: 49,
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    flex: 1,
+    width: '100%',
   },
   primaryButtonText: {
     color: '#FFFDF9',
@@ -862,10 +856,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 999,
     minHeight: 46,
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    flex: 1,
+    width: '100%',
   },
   secondaryButtonText: {
     color: '#292821',
@@ -1274,20 +1268,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 340,
   },
-  joinButton: {
-    alignSelf: 'center',
-    backgroundColor: '#292821',
-    paddingHorizontal: 17,
-    minHeight: 46,
-    justifyContent: 'center',
-    marginTop: 20,
-    borderRadius: 999,
-  },
-  joinButtonText: {
-    color: '#FFFDF9',
-    fontSize: 11,
-    fontWeight: '600',
-  },
   footer: {
     backgroundColor: '#292821',
     marginHorizontal: -18,
@@ -1394,8 +1374,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
-
-
 
 
 

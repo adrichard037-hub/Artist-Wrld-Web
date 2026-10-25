@@ -13,9 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import BottomNavigation from '@/components/bottom-navigation';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.194.137.177:4000';
+import { API_BASE_URL } from '@/lib/auth';
 
 type Artwork = {
   id: string;
@@ -401,12 +399,6 @@ export default function ArtworksScreen() {
             </Pressable>
           </View>
 
-          <View style={styles.footer}>
-            <Text style={styles.footerBrand}>artist-wrld.</Text>
-            <Text style={styles.footerText}>
-              © 2026 Artist-Wrld. Made for the love of art.
-            </Text>
-          </View>
         </ScrollView>
 
         <BottomNavigation />
@@ -481,10 +473,10 @@ const styles = StyleSheet.create({
   },
   heading: {
     color: '#292821',
-    fontSize: 42,
-    lineHeight: 47,
+    fontSize: 34,
+    lineHeight: 40,
     fontWeight: '700',
-    letterSpacing: -1.8,
+    letterSpacing: -1.4,
   },
   headingAccent: {
     color: '#BD6D4E',
@@ -775,22 +767,5 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
-  },
-  footer: {
-    alignItems: 'center',
-    paddingTop: 28,
-    paddingBottom: 12,
-  },
-  footerBrand: {
-    color: '#292821',
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-  },
-  footerText: {
-    marginTop: 7,
-    color: '#858176',
-    fontSize: 10,
-    textAlign: 'center',
   },
 });
