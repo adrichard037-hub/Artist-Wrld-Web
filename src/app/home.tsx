@@ -197,8 +197,8 @@ export default function HomeScreen() {
   const router = useRouter();
 
   const navigateToSection = (section: NavSection) => {
-    const routes: Record<NavSection, '/' | '/about' | '/artworks' | '/artists'> = {
-      home: '/',
+    const routes: Record<NavSection, '/' | '/home' | '/about' | '/artworks' | '/artists'> = {
+      home: '/home',
       about: '/about',
       gallery: '/artworks',
       artists: '/artists',

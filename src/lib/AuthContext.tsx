@@ -45,10 +45,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const signOut = useCallback(async (): Promise<void> => {
+    setUser(null);
     try {
       await logoutSession();
-    } finally {
-      setUser(null);
+    } catch {
+      // Local session is already cleared; ignore network errors.
     }
   }, []);
 

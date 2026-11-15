@@ -409,11 +409,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   title: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     marginTop: 15,
     color: '#292821',
     fontSize: 30,
     lineHeight: 37,
-    fontWeight: '800',
     letterSpacing: -0.8,
   },
   artistRow: {
@@ -549,10 +549,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8EDE7',
   },
   stateTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     marginTop: 17,
     color: '#292821',
     fontSize: 20,
-    fontWeight: '800',
     textAlign: 'center',
   },
   stateText: {
@@ -575,11 +575,11 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
   },
   storyTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     marginTop: 10,
     color: '#FFFFFF',
     fontSize: 19,
     lineHeight: 26,
-    fontWeight: '800',
   },
   storyText: {
     marginTop: 8,

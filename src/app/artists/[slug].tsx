@@ -565,9 +565,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#E8D8C3',
   },
   profileInitialsText: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#76513F',
     fontSize: 36,
-    fontWeight: '700',
     letterSpacing: 1,
   },
   profileImageAccent: {
@@ -582,10 +582,10 @@ const styles = StyleSheet.create({
     borderColor: '#FAF9F6',
   },
   artistName: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 29,
     lineHeight: 36,
-    fontWeight: '700',
     letterSpacing: -0.8,
     textAlign: 'center',
   },
@@ -661,10 +661,10 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   sectionTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 22,
     lineHeight: 28,
-    fontWeight: '700',
     letterSpacing: -0.5,
   },
   biography: {
@@ -761,11 +761,11 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   artworkTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     minHeight: 36,
     color: '#292821',
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
   },
   artworkPrice: {
     color: '#BD6D4E',
@@ -794,9 +794,9 @@ const styles = StyleSheet.create({
     paddingVertical: 27,
   },
   emptyTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 16,
-    fontWeight: '700',
     textAlign: 'center',
     marginTop: 12,
   },
@@ -821,10 +821,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
   },
   inviteTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#FFFFFF',
     fontSize: 22,
     lineHeight: 29,
-    fontWeight: '700',
     marginTop: 10,
   },
   inviteText: {
@@ -870,9 +870,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   stateTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 17,
-    fontWeight: '700',
     textAlign: 'center',
     marginTop: 13,
   },

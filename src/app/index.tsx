@@ -1,5 +1,8 @@
 import { Redirect } from 'expo-router';
 
+import { useAuth } from '@/lib/AuthContext';
+
 export default function Index() {
-  return <Redirect href="/home" />;
+  const { user } = useAuth();
+  return <Redirect href={user ? '/home' : '/login'} />;
 }

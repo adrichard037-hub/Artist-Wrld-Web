@@ -82,6 +82,10 @@ export default function ProfileScreen() {
     );
   }
 
+  if (!user && isSigningOut) {
+    return <SafeAreaView style={styles.safeArea} />;
+  }
+
   if (!user) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -115,7 +119,6 @@ export default function ProfileScreen() {
 
     try {
       await signOut();
-      router.replace('/login');
     } catch {
       Alert.alert(
         'Sign out unsuccessful',
@@ -285,9 +288,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   heading: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 29,
-    fontWeight: '700',
   },
   subtitle: {
     color: '#858176',
@@ -354,9 +357,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   fullName: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 21,
-    fontWeight: '700',
     textAlign: 'center',
   },
   roleBadge: {

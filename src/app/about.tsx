@@ -199,16 +199,15 @@ const styles = StyleSheet.create({
     letterSpacing: 1.7,
   },
   heroTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 38,
     lineHeight: 44,
-    fontWeight: '600',
     letterSpacing: -1.2,
   },
   heroItalic: {
     color: '#BD6D4E',
     fontStyle: 'italic',
-    fontWeight: '500',
   },
   heroDescription: {
     marginTop: 17,
@@ -244,10 +243,10 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   sectionTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 29,
     lineHeight: 36,
-    fontWeight: '600',
     letterSpacing: -0.8,
     marginBottom: 14,
   },
@@ -331,10 +330,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   communityTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 27,
     lineHeight: 34,
-    fontWeight: '600',
     letterSpacing: -0.6,
     marginBottom: 12,
   },
@@ -367,10 +366,10 @@ const styles = StyleSheet.create({
     marginBottom: 17,
   },
   ctaTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 25,
     lineHeight: 31,
-    fontWeight: '600',
     letterSpacing: -0.5,
     marginBottom: 10,
   },

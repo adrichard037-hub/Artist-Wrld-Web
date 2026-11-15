@@ -427,7 +427,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   noticeText: {
-    color: '#315A43',
+    color: '#5a3e31',
     backgroundColor: '#EDF4E9',
     borderRadius: 9,
     padding: 11,
@@ -446,8 +446,9 @@ const styles = StyleSheet.create({
     marginTop: 23,
   },
   link: {
-    color: '#BD6D4E',
+    color: '#c9592d',
     fontFamily: 'DMSans_700Bold',
+    fontSize: 18,
   },
   bottomNote: {
     color: '#8B8376',

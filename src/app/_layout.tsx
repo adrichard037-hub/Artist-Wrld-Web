@@ -57,7 +57,10 @@ function AppNavigator() {
   const router = useRouter();
   const pathname = usePathname();
   const isAuthRoute = authRoutes.has(pathname);
-  const isPublicRoute = publicRoutes.has(pathname);
+  const isPublicRoute =
+    publicRoutes.has(pathname) ||
+    pathname.startsWith('/artworks/') ||
+    pathname.startsWith('/artists/');
 
   useEffect(() => {
     if (user && (pathname === '/' || pathname === '/login')) {

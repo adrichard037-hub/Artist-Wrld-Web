@@ -472,10 +472,10 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   heading: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 34,
     lineHeight: 40,
-    fontWeight: '700',
     letterSpacing: -1.4,
   },
   headingAccent: {
@@ -521,9 +521,9 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   sectionTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 25,
-    fontWeight: '700',
     letterSpacing: -0.7,
   },
   resultCount: {
@@ -654,11 +654,11 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   artworkTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     minHeight: 36,
     color: '#292821',
     fontSize: 13,
     lineHeight: 17,
-    fontWeight: '700',
   },
   artistName: {
     marginTop: 4,
@@ -701,10 +701,10 @@ const styles = StyleSheet.create({
     marginBottom: 13,
   },
   stateTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     marginTop: 12,
     color: '#292821',
     fontSize: 16,
-    fontWeight: '700',
     textAlign: 'center',
   },
   stateText: {
@@ -740,10 +740,10 @@ const styles = StyleSheet.create({
     marginBottom: 11,
   },
   communityTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 25,
     lineHeight: 31,
-    fontWeight: '700',
     letterSpacing: -0.7,
   },
   communityText: {

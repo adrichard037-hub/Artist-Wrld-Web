@@ -6,7 +6,7 @@ import ProfileIsland from '@/components/profile-island';
 type NavSection = 'home' | 'about' | 'gallery' | 'artists' | 'profile';
 
 const navigationItems = [
-  { key: 'home', label: 'Home', icon: 'home-outline', route: '/' },
+  { key: 'home', label: 'Home', icon: 'home-outline', route: '/home' },
   {
     key: 'about',
     label: 'About',

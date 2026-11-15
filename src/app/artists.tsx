@@ -163,7 +163,7 @@ export default function ArtistsScreen() {
         >
           <View style={styles.topRow}>
             <Pressable
-              onPress={() => router.navigate('/' as never)}
+              onPress={() => router.navigate('/home' as never)}
               style={styles.brandButton}
               accessibilityRole="button"
               accessibilityLabel="Return to home"
@@ -510,10 +510,10 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   heading: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 34,
     lineHeight: 40,
-    fontWeight: '800',
     letterSpacing: -1.4,
   },
   headingAccent: {
@@ -596,10 +596,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   sectionTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 25,
     lineHeight: 31,
-    fontWeight: '800',
     letterSpacing: -0.8,
   },
   resultsCount: {
@@ -640,9 +640,9 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   initials: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#655344',
     fontSize: 38,
-    fontWeight: '800',
     letterSpacing: -1,
   },
   paletteIcon: {
@@ -667,10 +667,10 @@ const styles = StyleSheet.create({
     paddingBottom: 11,
   },
   artistName: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 14,
     lineHeight: 18,
-    fontWeight: '800',
     minHeight: 35,
   },
   artistSpecialty: {
@@ -727,9 +727,9 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   stateTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 17,
-    fontWeight: '800',
     textAlign: 'center',
     marginTop: 12,
   },
@@ -774,10 +774,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1.8,
   },
   inviteTitle: {
+    fontFamily: 'PlayfairDisplay_500Medium',
     color: '#292821',
     fontSize: 29,
     lineHeight: 34,
-    fontWeight: '800',
     letterSpacing: -0.9,
     marginTop: 8,
   },

@@ -279,8 +279,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   errorText: {
-    color: '#B42318',
-    backgroundColor: '#FFF1F0',
+    color: '#A83228',
+    backgroundColor: '#FFF0ED',
     borderRadius: 9,
     padding: 11,
     fontFamily: 'DMSans_400Regular',
@@ -289,8 +289,8 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   successText: {
-    color: '#285B3B',
-    backgroundColor: '#EFF7EF',
+    color: '#315A43',
+    backgroundColor: '#EDF4E9',
     borderRadius: 9,
     padding: 11,
     fontFamily: 'DMSans_400Regular',
@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   bottomNote: {
-    color: '#777268',
+    color: '#625E55',
     fontFamily: 'DMSans_400Regular',
     fontSize: 12,
     textAlign: 'center',
