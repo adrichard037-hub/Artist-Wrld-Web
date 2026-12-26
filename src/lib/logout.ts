@@ -14,6 +14,6 @@ export async function logoutToLogin(): Promise<void> {
     console.error('Logout request failed:', error)
   } finally {
     clearPublicAccountCache()
-    window.location.replace('/login')
+    window.location.replace('/login?from=logout')
   }
 }

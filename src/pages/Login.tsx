@@ -164,9 +164,17 @@ function Login() {
           <button
             type="button"
             className="auth-back"
-            onClick={() => window.history.back()}
+            onClick={() => {
+              const cameFromLogout = new URLSearchParams(window.location.search).get('from') === 'logout'
+
+              if (cameFromLogout || window.history.length <= 1) {
+                navigate('/', { replace: true })
+              } else {
+                window.history.back()
+              }
+            }}
           >
-            Back to previous page
+            Back
           </button>
 
           <span className="eyebrow">WELCOME BACK</span>

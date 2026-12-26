@@ -177,7 +177,7 @@ function Register() {
               }
             }}
           >
-            Back to previous page
+            Back
           </button>
 
           <div className="register-heading">
