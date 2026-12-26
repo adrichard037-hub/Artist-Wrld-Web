@@ -7,6 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -104,7 +105,7 @@ export default function HomeScreen() {
     gallery: 0,
     artists: 0,
   });
-  const pageScrollRef = useRef<ScrollView>(null);
+  const pageScrollRef = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -206,9 +207,9 @@ export default function HomeScreen() {
 
     router.navigate(routes[section] as never);
   };
-  const categoryCarouselRef = useRef<ScrollView>(null);
-  const artworkCarouselRef = useRef<ScrollView>(null);
-  const artistCarouselRef = useRef<ScrollView>(null);
+  const categoryCarouselRef = useRef<ScrollViewInstance>(null);
+  const artworkCarouselRef = useRef<ScrollViewInstance>(null);
+  const artistCarouselRef = useRef<ScrollViewInstance>(null);
   const categoryIndexRef = useRef(0);
   const artworkIndexRef = useRef(0);
   const artistIndexRef = useRef(0);
