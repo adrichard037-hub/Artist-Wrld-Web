@@ -484,7 +484,7 @@ function AdminDashboard() {
   }, [section])
 
   useEffect(() => {
-    if (section !== 'Deleted Users Audit Trail') return
+    if (!['Deleted Users Audit Trail', 'Overview', 'Settings'].includes(section)) return
 
     let cancelled = false
 
